@@ -1,19 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="376" viewBox="0 0 1100 376" role="img" aria-labelledby="title desc">
-<title id="title">One sentence, traced back to its data</title><desc id="desc">Three synthetic fixtures show baseline and candidate means of 74 and 78 percent. The revised sentence correctly reports a gain of four percentage points.</desc>
-<rect x="0" y="0" width="1100" height="376" rx="16" fill="#102b33"/>
-<g font-family="Arial, Helvetica, sans-serif">
-<rect x="36" y="32" width="10" height="10" rx="2" fill="#c9eb8f"/><text x="57" y="42" font-size="13" fill="#d4e7dc" letter-spacing="2.2">WEBPAPERWRITING</text>
-<text x="1060" y="42" text-anchor="end" font-size="13" fill="#c6ddda">SYNTHETIC EXAMPLE</text>
-<text x="37" y="106" font-size="48" font-weight="700" fill="#fff9e8" letter-spacing="-2">What changed in this sentence?</text>
-<rect x="37" y="139" width="484" height="202" rx="9" fill="#fbf8ec"/>
-<text x="58" y="171" font-size="12" font-weight="bold" fill="#385d5e" letter-spacing="1.3">01  /  EXPERIMENT FILE</text>
-<g fill="#213f43" font-size="14"><text x="58" y="205">FIXTURE</text><text x="296" y="205" text-anchor="end">BASELINE</text><text x="472" y="205" text-anchor="end">CANDIDATE</text></g>
-<g stroke="#ced6c9" stroke-width="1"><path d="M58 216H497M58 244H497M58 272H497M58 300H497"/></g>
-<g fill="#203c3f" font-size="17"><text x="58" y="237">01</text><text x="296" y="237" text-anchor="end">72%</text><text x="472" y="237" text-anchor="end">77%</text><text x="58" y="265">02</text><text x="296" y="265" text-anchor="end">74%</text><text x="472" y="265" text-anchor="end">78%</text><text x="58" y="293">03</text><text x="296" y="293" text-anchor="end">76%</text><text x="472" y="293" text-anchor="end">79%</text></g>
-<g font-size="18" fill="#175942" font-weight="bold"><text x="58" y="326">Mean</text><text x="296" y="326" text-anchor="end">74%</text><text x="472" y="326" text-anchor="end">78%</text></g>
-<rect x="538" y="139" width="525" height="202" rx="9" fill="#d7edb2"/>
-<text x="561" y="171" font-size="12" font-weight="bold" fill="#36543c" letter-spacing="1.3">02  /  RESULTS PARAGRAPH</text>
-<text x="561" y="212" font-size="21" fill="#58665a">“Accuracy improved by 4%.”</text><path d="M561 204L816 204" stroke="#ad543e" stroke-width="2.6"/>
-<text x="561" y="257" fill="#13382c" font-family="Georgia, serif" font-size="26">Mean accuracy rose from</text><text x="561" y="288" fill="#13382c" font-family="Georgia, serif" font-size="26">74% to 78% across three fixtures.</text>
-<text x="561" y="323" font-size="19" font-weight="bold" fill="#15563c">A gain of 4 percentage points.</text>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="860" viewBox="0 0 1000 860" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+  <title id="title" xml:lang="en">From the runnable experiment record to readable results</title>
+  <desc id="desc" xml:lang="en">An original editorial illustration, not a chat screenshot. Codex hands off three synthetic experiment records from the runnable example's measurements.csv: 72 to 77, 74 to 78, and 76 to 79 percent. Their means are 74 and 78 percent. ChatGPT revises the vague Chinese claim that performance improved into a precise sentence: mean accuracy rose from 74 to 78 percent, a gain of four percentage points. The three samples are synthetic and do not represent actual experimental results.</desc>
+  <rect x="1" y="1" width="998" height="858" rx="28" fill="#102b33" stroke="#37534f" stroke-width="2"/>
+  <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+    <g fill="#fff9e8" font-size="40" font-weight="700">
+      <text x="44" y="74">Codex：工程记录</text>
+      <text x="542" y="74">ChatGPT：写清结果</text>
+    </g>
+
+    <rect x="32" y="110" width="438" height="540" rx="12" fill="#fff9e8"/>
+    <g fill="#193b3b" font-size="38">
+      <text x="62" y="174">样本</text>
+      <text x="282" y="174" text-anchor="end">基线</text>
+      <text x="438" y="174" text-anchor="end">更新后</text>
+    </g>
+    <g stroke="#c5d0c4" stroke-width="2">
+      <path d="M62 200H440M62 302H440M62 404H440M62 506H440"/>
+    </g>
+    <g fill="#193b3b" font-size="46">
+      <g id="sample-1" data-fixture="synthetic-1"><text x="62" y="268">01</text><text x="282" y="268" text-anchor="end">72%</text><text x="438" y="268" text-anchor="end">77%</text></g>
+      <g id="sample-2" data-fixture="synthetic-2"><text x="62" y="370">02</text><text x="282" y="370" text-anchor="end">74%</text><text x="438" y="370" text-anchor="end">78%</text></g>
+      <g id="sample-3" data-fixture="synthetic-3"><text x="62" y="472">03</text><text x="282" y="472" text-anchor="end">76%</text><text x="438" y="472" text-anchor="end">79%</text></g>
+    </g>
+    <rect x="48" y="532" width="406" height="96" rx="8" fill="#c9eb8f"/>
+    <g fill="#193b3b" font-size="48" font-weight="700">
+      <text x="62" y="596">均值</text><text x="282" y="596" text-anchor="end">74%</text><text x="438" y="596" text-anchor="end">78%</text>
+    </g>
+
+    <path d="M486 380H514M504 368L516 380L504 392" fill="none" stroke="#c9eb8f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect x="530" y="110" width="438" height="540" rx="12" fill="#fff9e8"/>
+    <path d="M562 174H936" stroke="#c5d0c4" stroke-width="2"/>
+    <text x="562" y="246" font-size="46" fill="#596e67">表现有所提升</text>
+    <path d="M559 229L843 229" stroke="#a94d36" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M580 278V308M573 300L580 309L587 300" fill="none" stroke="#687b6b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="#193b3b" font-size="48" font-weight="700">
+      <text x="562" y="382">平均准确率从</text>
+      <text x="562" y="454">74% 升到 78%</text>
+    </g>
+    <path d="M562 474H906" stroke="#c9eb8f" stroke-width="9" stroke-linecap="round"/>
+    <text x="562" y="558" font-size="42" font-weight="700" fill="#193b3b">提升 4 个百分点</text>
+    <path d="M562 603H936" stroke="#c5d0c4" stroke-width="2"/>
+
+    <text x="500" y="727" text-anchor="middle" font-size="38" fill="#c9eb8f">3 个合成样本 · 非真实实验结果</text>
+    <text x="500" y="801" text-anchor="middle" font-size="42" font-weight="700" fill="#fff9e8">把记录交出来，把结果写清楚。</text>
+  </g>
+</svg>

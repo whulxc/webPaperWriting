@@ -2,33 +2,29 @@
 
 [中文](README.md) · [English](README.en.md) · [下载 v2.0.0](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0) · [安装指南](docs/INSTALL.md)
 
-**在手机上告诉 Chat「这句写得太虚」，回到项目里还能看见它改了哪一句、数字从哪来。**
+**Codex 写论文不说人话？让 ChatGPT 看着实验数据，把结果讲清楚。**
 
-webPaperWriting 把 ChatGPT 写作、Codex 和自己的论文工程接在一起。Codex 整理实验材料，Chat 根据这些材料写稿，你在 Google Drive 里打开这次生成的 PDF。稿件、图源和每轮修改都留在项目里。
+实验跑完了，结果段却只剩一句「所提方法取得了一定程度的提升」。读者最想问的两件事还空着。和谁比？到底高了多少？
 
-![来自合成示例的改稿过程，三个样本的平均准确率从 74% 到 78%，正文据此写成提高了 4 个百分点。](docs/media/writing-loop.svg)
+webPaperWriting 让 Codex 把结果表、图源和参考文献整理到本篇的 `PaperWriting`。配对的 ChatGPT 能读同一份材料，按你的意思改正文。你随时可以追问「这句话依据哪张表」，也能在项目里看到这次具体改了哪一句。
 
-### 先试一次，只改一句话
+![改句示意。三个合成样本的平均准确率从 74% 升到 78%，提高了 4 个百分点。](docs/media/writing-loop.svg)
 
-示例稿把 74% 到 78% 写成了「提高了 4%」。在示例的两版中，第二版把结果写清楚了：**在三个合成样本上，平均准确率从 74% 提升到 78%，提高了 4 个百分点。** 你可以打开原始 CSV 和双语修改记录，亲自核这句话。示例可以离线运行，首次安装依赖可能需要联网。
+### 让 Chat 改一句试试
 
-### 把自己的论文接进来
+> 对照结果表，重写结果段第二句。写清和谁比、差多少，保留样本数和单位。把改前改后放在一起。
 
-1. **第一次用电脑配对。** 在科研项目的 Codex 里说「启用 web论文写作，整理本篇实验材料，给我 Chat 接管提示」。按引导连接你自己的工程、隧道和可选 Drive。
-2. **在手机上改稿。** 工程服务在线时，在已连接项目的 Chat 里说「只改结果段第二句。保留数值、引用和图号，给我看改前改后」。
-3. **读到这一版。** 项目配置了 TeX 构建与 Drive 后，在 Chat 里要「本轮审阅 PDF」。打开链接核对版本，再决定下一轮要改什么。
+拿仓库里的三个合成样本举例。初稿写「准确率提高了 4%」，表里的两个均值是 74% 和 78%。改成「在三个合成样本上，平均准确率从 74% 升到 78%，提高了 **4 个百分点**」，读者就能核对这句话。运行 `paper-demo` 后可打开 `materials/measurements.csv` 和 `review/changes.diff` 自己看。[运行无账号示例](examples/quickstart/README.md)
 
-[安装和无账号示例](docs/INSTALL.md) · [让 Codex 帮你配置](docs/AI_ONBOARDING.md) · [适用平台与已测边界](docs/COMPATIBILITY.md)
+### 接上你自己的稿件
 
-如果这套方法能省你一次翻旧稿、找图源的工夫，欢迎点个 Star。也欢迎在 Issue 里告诉我们，你在哪一步卡住了。
+1. **在电脑的项目 Codex 里说**「启用 web论文写作，整理本篇的实验材料，给我 Chat 接管提示。」按提示把 ChatGPT 和自己的论文工程配对。
+2. **在配对的 Chat 里点名一段**，告诉它读哪张表、改哪句话。缺一组实验时，也可以请项目 Codex 补齐材料。
+3. **在手机上继续审**。保持项目服务在线，配好 TeX 构建和 Google Drive 后，在 Chat 里要「这一轮的审阅 PDF」，就能打开对应版本。
 
-**v2.0.0** 支持从实验材料整理、项目文献检索到双语修订与审阅 PDF 的完整写作流程。源码、Python 安装包、Chat 写作技能和 SHA-256 校验清单均可从[正式发行页](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0)取得。
+[安装指南](docs/INSTALL.md) · [让 Codex 帮你配置](docs/AI_ONBOARDING.md) · [适用平台](docs/COMPATIBILITY.md) · [v2.0.0 下载](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0)
 
-需要让 Chat 分析整个科研工程时，可独立授权工程根，分页读代码并在本地对大数据执行分析。工程可以包含既有论文目录。[科研工程分析](docs/RESEARCH_PROJECT.md)
-
-项目文献整理一次后，日常直接问方法、实验设计或写作问题。Codex 和已配对的 Chat 按当前项目查已有知识卡，缺口再回原文核对。首次整理和日常使用的可复制示例见[项目知识入门](docs/LITERATURE_QUICKSTART.md)。
-
-具备原生会话工具的 Codex App 可选择本篇已有的普通 ChatGPT 对话，记录本地联络目标；明确授权后按该目标交接材料。[App 会话联络](docs/APP_CHAT_ROUTING.md)
+项目还提供[按工程审查代码与实验材料](docs/RESEARCH_PROJECT.md)、[整理项目文献](docs/LITERATURE_QUICKSTART.md)和[请本项目 Chat 或 Codex 协助](docs/APP_CHAT_ROUTING.md)的入口。
 
 ## 交给 Codex 的一句话
 
