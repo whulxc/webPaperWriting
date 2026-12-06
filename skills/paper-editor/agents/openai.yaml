@@ -1,6 +1,6 @@
 interface:
   display_name: "web论文写作"
-  short_description: "从证据交接到双语写作、审阅和可追溯修订"
-  default_prompt: "使用 $paper-editor web论文写作。读取当前项目权威入口、当前稿件和已接受意见，核项目身份与本轮范围。局部改稿用包内编辑验收和反防御写作规则；全文重构读取 full-workflow.md 和 WRITING_BRIEF.md，选择 REVISION 或 REBUILD。按真实证据写作，保留数值、引用、图源和版本来源。外部写作、文献和图件技能按实际可用情况辅助。按连接的文件交付设置提供本机产物、授权 MCP 文件或可选 Drive 链接，分别记录构建、传输、视觉审阅和作者接受状态。"
+  short_description: "Chat 主笔科研写作，衔接工程材料与可追溯交付"
+  default_prompt: "使用 $paper-editor web论文写作，先读 SKILL.md 并按当前宿主与本轮意图选入口。在 Chat 写作会话中由当前 Chat 主笔起草、翻译、双语审阅、润色和修订，沿项目工具读写、构建、视觉验收及 Drive 交付；职责、中文配方缺口及误发同号处理见 references/chat-writing.md 的“当前 Chat 完成写作”。只有已获相应委托授权的工程专项或作者明确点名才按 references/project-codex-messages.md 委托 Codex，只转交当前具体问题与必要出处，保留单次授权、原请求号及真实同轮回执。先读本稿交接、作者已确认决定和最新源，执行 references/scientific-writing-protocol.md，联合 Nature Writing、Anti-Defensive Writing 与相应 Phrasebank 模块；图件再读 Nature Figure 和 Figure Panel Provenance。首次接续和给 Chat 的短提示用 references/author-decisions-and-handoff.md；全文或重大重构用 full-workflow.md，局部任务直接按范围完成。文献按 literature-sync.md 先查当前知识与出处，明确刷新才同步来源。长链和详细资源计划按 longchain-drive-handoff.md 与 detailed-plan-template.md；查看服务器按 server-read.md，工程分析专项按 server-analysis-handoff.md。作者委托本项目 Chat 时按 app-chat-handoff.md，遵守本次 App 或浏览器偏好。每轮按 file-delivery-policy.md 及实时 review_delivery 交已核 Drive PDF/PNG 和必要源文件；缺口保留真实状态，不把计划、上传或构建替代实际验收。"
 policy:
   allow_implicit_invocation: true

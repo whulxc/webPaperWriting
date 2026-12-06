@@ -1,4 +1,4 @@
-"""PDF page rendering adapted from prior project-scoped review workers.
+"""PDF page rendering adapted from IF official render_review.py.
 
 Structural/font screening and actual PNG rendering remain distinct from human
 visual inspection. No automated overflow or scientific correctness claim.

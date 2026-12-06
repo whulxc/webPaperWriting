@@ -52,6 +52,7 @@ def _configured(cfg):
 def entrypoints(cfg):
     """Startup discovery for an indexed binding must not inventory research files."""
     from paper_studio.research_state import continuation_summary
+    from paper_studio.references.library_context import attach as attach_literature
     paths = ('PROJECT.yaml', 'PROJECT_STATE.json', 'HANDOFF.md', 'sync/handoff-index.json',
              'materials/INDEX_CATALOG.json', 'references/reference_index.json')
     entries = [path for path in paths if path_for(cfg, path).is_file()]
@@ -62,7 +63,7 @@ def entrypoints(cfg):
     except StudioError as error:
         if error.code != 'PATH_DENIED':
             raise
-    return {'project_id': cfg['project_id'], 'config_revision': cfg['_config_revision'],
+    return attach_literature(cfg, {'project_id': cfg['project_id'], 'config_revision': cfg['_config_revision'],
             'scope': 'indexed_entrypoints', 'entrypoints': entries,
             'continuation': continuation_summary(cfg),
             'inventory': {'scope': 'named_entrypoints', 'files': entries, 'members_verified': False},
@@ -73,7 +74,7 @@ def entrypoints(cfg):
                            'Read handoffs by change ID or manifest SHA with paper_material_get. '
                            if cfg.get('admission_profile') == 'paper-editor.v4' else
                            'Record authorized working revisions with paper_index_revise. ')
-                        + 'Formal release requires an explicit user request. Use view=evidence for an explicit evidence audit.'}
+                        + 'Formal release requires an explicit user request. Use view=evidence for an explicit evidence audit.'})
 
 
 def lookup(cfg, args):
@@ -157,7 +158,7 @@ def _batch_item(cfg, path, selector):
     if 'selection_storage' in result:
         item['selection_storage'] = result['selection_storage']
     receipt = result['drive_receipt']
-    item['drive_receipt'] = {k: receipt[k] for k in ('file_id', 'url')} if receipt else None
+    item['drive_receipt'] = {k: receipt[k] for k in ('file_id', 'url') if k in receipt} if receipt else None
     return {'path': path, **item}
 
 

@@ -1,4 +1,4 @@
-"""Public LaTeX build entry point. Uses the registered isolated worker."""
+"""Public LaTeX build entry point. See worker for audited IF adaptations."""
 import json
 import re
 from pathlib import Path

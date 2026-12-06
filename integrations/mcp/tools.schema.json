@@ -4,9 +4,77 @@
     "2025-06-18",
     "2025-03-26"
   ],
-  "software_version": "0.8.1",
+  "software_version": "2.0.0",
   "tool_admission": "Discover with tools/list and check project authorization with paper_capabilities.",
   "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Transfer one scientific artifact through the selected project Desktop binding. Import requires the exact cloud file ID, SHA256 and a new candidate destination. Export a verified build or candidate; use the returned identity to read back the cloud file.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "inspect",
+              "import",
+              "export"
+            ],
+            "type": "string"
+          },
+          "build_id": {
+            "type": "string"
+          },
+          "destination": {
+            "maxLength": 768,
+            "type": "string"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "expected_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "file_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 768,
+            "minLength": 1,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "action",
+          "path",
+          "expected_sha256"
+        ],
+        "type": "object"
+      },
+      "name": "paper_artifact_transfer"
+    },
     {
       "_meta": {
         "openai/widgetAccessible": true,
@@ -23,7 +91,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Read metadata, export native ResourceLink, return a PNG/JPEG as actual MCP image (action=image), get <=256KiB chunk, or copy to a NEW candidate file. A returned resource is not proof of visual review.",
+      "description": "Read artifact metadata or copy to a NEW candidate file. Human review defaults to Google Drive PDF/PNG links described by paper_project_context.review_delivery. When Drive is unavailable, failed, or the user cannot preview it and this host permits file delivery, explicit export/image/chunk actions provide a native fallback. A returned resource is not proof of visual review.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -80,7 +148,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Resolve the registered current manuscript and its literal dependencies; returns exact source and input SHA256, bounded input paths, and configured engine/workdir. Read only; does not execute TeX.",
+      "description": "Chat plans a registered manuscript or declared review candidate with its actual recipe, engine, bibliography and dependency paths. Inspect this before Chinese compilation; do not infer font/CJK support from engine names or delegate the whole translation when one recipe is missing. Returns source expected_revision and input_sha256 for submission. Read only.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -111,7 +179,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read actual provider build state, output identity and bounded log tail. rb IDs are provider IDs, not native Job IDs.",
+      "description": "Read build state and a bounded log tail. For terminal figure jobs, paginate the full engine stdout via figure_log_offset from zero.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -122,6 +190,10 @@
             "maxLength": 64,
             "minLength": 64,
             "type": "string"
+          },
+          "figure_log_offset": {
+            "minimum": 0,
+            "type": "integer"
           },
           "project_id": {
             "type": "string"
@@ -147,7 +219,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read the selected project identity, configured tool admission and action-level capability states. Pure configuration discovery does not probe services or grant any write permission. Host, Provider and Native identities remain distinct.",
+      "description": "Read selected identity, actual admission and writing_workflow: Chat writes directly by default, with registered language/recipes and the read-edit-build-review-Drive route. Configuration discovery neither probes fonts/services nor grants writes; engine names do not establish Chinese support.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -209,6 +281,172 @@
         "type": "object"
       },
       "name": "paper_citation_graph"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read delivery status and same-turn assistant text for the original request_id. For queued, waiting_for_writer and platform_queued follow this request. Use last_delivery_stage, last_error_kind and owner_transport_status to explain a delivery delay. A thread may be idle while its App owns the writer. An old queue/add ACK is historical. Current-client queue/history absence, incomplete scans and unavailable owner reads are separate observations; none confirms the original owner queue or authorizes resend. Only a submitted turn_id confirms delivery. For delivery_uncertain reconcile the same request. Only an explicit resume_required/next_action=paper_codex_send permits recovery of an undelivered worker with the original request.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "name": "paper_codex_reply"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Only for explicit author delegation to Codex or an already authorized scoped engineering/experiment task. Current Chat writes, revises and translates manuscripts directly by default; a missing tool/recipe is only a specific gap, not authorization to transfer all writing. Do not classify authorization from message keywords. Send one authorized message to the registered primary with main=true, another selected thread_id, or an explicitly requested new thread. Use the current config_revision and one request_id. Model is gpt-6.2-astra at max. queued reports the current queue_reason. waiting_for_writer means the desktop route is pending. Report queue_reason, desktop_queue_status and any observed owner_transport_status. platform_queued preserves an official queue/add interface ACK; independent stdio ACK does not confirm receipt by the original desktop owner. Inspect desktop_queue_reconciliation scope and coverage; only a turn_id identifies execution. Follow paper_codex_reply without resubmitting. A configured host resumes definitely unsent work after login. For manual fallback reuse the original only when reply reports resume_required. On an explicit same-request execution, a registered project can renew an unsent ticket's desktop permission or a confirmed pre-turn profile refusal. Historical blocked/THREAD_BUSY requires an explicit same-request retry. For delivery_uncertain use reply only.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "authorized": {
+            "type": "boolean"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "main": {
+            "type": "boolean"
+          },
+          "message": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "new": {
+            "type": "boolean"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "thread_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "request_id",
+          "message",
+          "authorized",
+          "expected_config_revision"
+        ],
+        "type": "object"
+      },
+      "name": "paper_codex_send"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List this project’s registered primary and local threads. Available with idle or notLoaded describes observed turn activity. Delivery requires a writer. Use the original request receipt for its actual delivery state.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "type": "object"
+      },
+      "name": "paper_codex_threads"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Deliver a completed controlled manuscript PDF through the project’s bound Google Drive Desktop folder on F. Supply its exact build ID, PDF SHA-256, version label and language. The receipt confirms a local copy. Use Google Drive to verify the synchronized file and permissions before showing a link.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "build_id": {
+            "type": "string"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "expected_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "build_id",
+          "expected_sha256",
+          "version",
+          "language"
+        ],
+        "type": "object"
+      },
+      "name": "paper_copy_to_drive_desktop"
     },
     {
       "annotations": {
@@ -381,7 +619,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Submit isolated Python, SVG or TikZ build; Python writes to PAPER_OUTPUT_DIR and reads immutable input. Returns asynchronous build_id.",
+      "description": "Build Python, SVG, TikZ or a validated native PPTX from immutable project snapshots. Python uses PAPER_INPUT_DIR and PAPER_OUTPUT_DIR. Returns asynchronous build_id.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -397,6 +635,7 @@
               "python",
               "svg",
               "tikz",
+              "pptx",
               "matlab"
             ],
             "type": "string"
@@ -885,15 +1124,59 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Open the current binding's explicitly configured immutable bilingual PDF viewer. This read-only conversation-panel entrypoint takes no arguments and never switches project.",
+      "description": "Explicit fallback PDF viewer when Drive review is unavailable, failed, or the user cannot preview it and this connection permits native delivery. For its configured bilingual archive, pass project_id and expected_config_revision (fixed connections also accept no arguments). For a newly completed build, supply the exact project, current binding revision, version label, one or two EN/ZH build IDs and their primary PDF SHA256. Returns a preview card, never proof that the user opened it.",
       "inputSchema": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "build_ids": {
+            "additionalProperties": false,
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "zh": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "expected_sha256": {
+            "additionalProperties": false,
+            "properties": {
+              "en": {
+                "maxLength": 64,
+                "minLength": 64,
+                "type": "string"
+              },
+              "zh": {
+                "maxLength": 64,
+                "minLength": 64,
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
         "required": [],
         "type": "object"
       },
       "name": "paper_pdf_preview",
-      "title": "双语原稿预览"
+      "title": "备用 PDF 预览"
     },
     {
       "annotations": {
@@ -983,7 +1266,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Create/edit/export native PPTX, or import_drive one exact stored PPTX from the bound project Publisher folder to a new writable figure path. import_drive defaults to dry_run; apply needs authorized=true and returns an import receipt directly.",
+      "description": "Create/edit/export native PPTX. For edit/export set program.render={slides:[1],width_px:1536,comparison:{reference_path,reference_sha256,slide,regions:[{name,box}]}}. Include source and reference in input_paths. Edit existing shape_id with ancestor_ids using program.operations. For file import use import_drive one exact stored PPTX from the bound project Publisher folder to a new writable figure path. import_drive defaults to dry_run; apply needs authorized=true and returns an import receipt directly.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1090,7 +1373,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Inspect validated PPTX native objects, geometry and package metadata with bounded paging.",
+      "description": "Read existing native objects with stable edit_target (slide, shape_id, ancestor_ids), local transforms, text runs, geometry and paint via bounded paging.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1130,7 +1413,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Discover project entrypoints. Indexed projects return bounded entrypoints by default; view=evidence explicitly requests the verified evidence context.",
+      "description": "Discover entrypoints, writing_workflow and review_delivery. Current Chat writes/revises/translates directly within actual permissions; Codex is only for explicit delegation or an authorized scoped task. Works without an installed skill. Indexed defaults are bounded; view=evidence requests verified evidence.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1199,7 +1482,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Choose exactly one: review_pdf displays one current source-bound marked or controlled clean TeX build PDF in its bound private folder and returns a verified link without creating a paper version; version submits an existing formal archive job. A managed formal selection may use <working-version>@rev-NNN to check the exact promoted revision. A bare rev-NNN does not identify its parent manuscript. An unpromoted working revision returns FORMAL_ARCHIVE_REQUIRED with the review and promotion routes. Optional resume_build_id only recovers a failed formal publication. Never changes sharing.",
+      "description": "Select review_pdf for one current controlled PDF, or version for a formal archive job. On a Drive Desktop project, review_pdf defaults to F. Pass both folder IDs as the configured desktop project folder ID. An optional name ending in .pdf supplies the version label. The local receipt gives the generated filename and cloud lookup. Explicit transport=publisher uses the existing Publisher for a verified review link or comments. Formal archives use the Publisher and support <working-version>@rev-NNN and resume_build_id. Never changes sharing.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1253,6 +1536,13 @@
             ],
             "type": "object"
           },
+          "transport": {
+            "enum": [
+              "drive_desktop",
+              "publisher"
+            ],
+            "type": "string"
+          },
           "version": {
             "minLength": 1,
             "type": "string"
@@ -1272,7 +1562,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read at most eight files per native batch. Returned numeric read_revision is required for existing-file edits.",
+      "description": "Read at most eight project files. @server shows registered server roots; @server/jobs or @server/list/<root> reads current server evidence. Numeric read_revision is for existing local files.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2135,9 +2425,9 @@
     },
     {
       "_meta": {
-        "openai/outputTemplate": "ui://paper-studio/sections-v2-f114203cc7e1a1d1042c190090b993e2bdab3d1162321820fe14e9312b8e4c0f.html",
+        "openai/outputTemplate": "ui://paper-studio/sections-v2-cf38f8dfd6fc6bf24030da06d4e5fc0eb105e729a40e730833a7ebabf8b325b1.html",
         "ui": {
-          "resourceUri": "ui://paper-studio/sections-v2-f114203cc7e1a1d1042c190090b993e2bdab3d1162321820fe14e9312b8e4c0f.html"
+          "resourceUri": "ui://paper-studio/sections-v2-cf38f8dfd6fc6bf24030da06d4e5fc0eb105e729a40e730833a7ebabf8b325b1.html"
         }
       },
       "annotations": {
@@ -2146,7 +2436,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Open a download card for bilingual PDFs. Select section_id+revision or an immutable full-manuscript archive version, with its exact EN/ZH build IDs. No Drive account required.",
+      "description": "Explicit fallback download card when Drive review is unavailable, failed, or the user cannot preview it and this connection permits native delivery. Select section_id+revision or an immutable full-manuscript archive version with exact EN/ZH build IDs.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2953,6 +3243,328 @@
         "type": "object"
       },
       "name": "paper_zotero_verify_citations"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Start or reuse a local csv_summary (CSV/TSV), hash, or a locally registered recipe on one research input. Use its filesystem revision; the worker computes the full SHA-256. Poll research_job_status.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array"
+          },
+          "delimiter": {
+            "enum": [
+              ",",
+              "\t"
+            ],
+            "type": "string"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "expected_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "expected_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "csv_summary",
+              "hash",
+              "recipe"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "recipe": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "request_id",
+          "path",
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "name": "research_analyze"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a completed research result or manifest-listed recipe artifact in bounded verified chunks. Follow next_offset and verify the final SHA-256. Direct file delivery must be enabled.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "job_id": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 32768,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "name": "research_job_artifact"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read the selected local research job state, failure or bounded verified analysis result; no file transfer.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "job_id": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "name": "research_job_status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Browse one directory of the registered research project. Use a filename glob and next_cursor for more entries. Does not traverse the whole project.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pattern": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "type": "object"
+      },
+      "name": "research_list"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Get metadata/revision for any permitted file (action=stat); read one UTF-8 page (text); or find a literal within a bounded region (find). Continue at next_offset with the same revision. Large or binary data can be analyzed locally.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "stat",
+              "text",
+              "find"
+            ],
+            "type": "string"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "expected_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "length": {
+            "maximum": 65536,
+            "minimum": 4,
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "query": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "research_read"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Create with expected_revision=absent, replace a selected small UTF-8 file, or patch [start,end) UTF-8 byte offsets at its observed revision. Only registered writable roots. Read paper_capabilities for expected_config_revision.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "write",
+              "patch"
+            ],
+            "type": "string"
+          },
+          "end": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expected_config_revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "expected_revision": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 61440,
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "path",
+          "action",
+          "expected_revision",
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "research_write"
     }
   ],
   "transport": "stdio"

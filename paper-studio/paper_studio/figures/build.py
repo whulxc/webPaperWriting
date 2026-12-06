@@ -9,11 +9,11 @@ def build_figure(snapshot: Path, output: Path, request: dict, config: dict) -> d
     engine = request.get("engine", "python")
     if engine == "matlab":
         raise ValueError("MATLAB adapter is unsupported; no arbitrary Windows scripts are launched")
-    if engine not in {"python", "svg", "tikz"}:
+    if engine not in {"python", "svg", "tikz", "pptx"}:
         raise ValueError("Unsupported figure engine")
     request["engine"] = engine
     request["source_path"] = relative_path(request.get("source_path"))
-    expected = {"python": ".py", "svg": ".svg", "tikz": ".tex"}[engine]
+    expected = {"python": ".py", "svg": ".svg", "tikz": ".tex", "pptx": ".pptx"}[engine]
     if not request["source_path"].lower().endswith(expected):
         raise ValueError("Source extension does not match figure engine")
     paths = request.get("data_paths", [])
@@ -26,3 +26,4 @@ def build_figure(snapshot: Path, output: Path, request: dict, config: dict) -> d
     result = json.loads((Path(output) / "figure.json").read_text())
     result["execution"] = execution
     return result
+

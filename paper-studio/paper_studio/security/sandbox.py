@@ -1,7 +1,6 @@
-"""Private Linux build namespaces adapted from prior project-scoped workers.
+"""Private Linux build namespaces, adapted from IF official sandbox_runner.py.
 
-Maintainer provenance records identify the original worker revisions.
-The public implementation uses registered package workers and generic paths.
+Maintainer provenance records retain the original audited revisions. No production paths or source-specific programs retained.
 Only fixed package workers run here; there is deliberately no host fallback.
 """
 from __future__ import annotations
@@ -10,6 +9,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
 import selectors
 import shutil
@@ -21,7 +21,8 @@ import tempfile
 import time
 import uuid
 
-PROGRAMS = {"latex": "latex/worker.py", "figure": "figures/worker.py", "pdf": "pdf/worker.py"}
+PROGRAMS = {"latex": "latex/worker.py", "figure": "figures/worker.py", "pdf": "pdf/worker.py",
+            "research": "research/recipe_worker.py"}
 DEFAULT_LIMITS = {"timeout_seconds": 180, "max_output_bytes": 67108864, "max_files": 2048,
                   "max_memory_bytes": 4 * 1024**3, "max_processes": 128, "cpu_quota_percent": 100}
 
@@ -93,6 +94,15 @@ def tree_usage(root: Path, limits: dict) -> tuple[int, int]:
     return count, total
 
 
+def _stream_digest(path: Path) -> str:
+    """Hash immutable build inputs without allocating their whole contents."""
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _absolute(path: Path) -> Path:
     path = Path(path)
     if not path.is_absolute() or path.resolve() != path:
@@ -102,8 +112,13 @@ def _absolute(path: Path) -> Path:
 
 def _cgroup_limits(unit: str, limits: dict, environment: dict | None = None) -> dict | None:
     """Read actual kernel settings while the private service still exists."""
-    probe = subprocess.run([shutil.which("systemctl"), "--user", "show", "--property=ControlGroup", "--value", unit],
-                           capture_output=True, text=True, timeout=3, env=environment)
+    command = [shutil.which("systemctl"), "--user", "show", "--property=ControlGroup", "--value", unit]
+    try:
+        probe = subprocess.run(command, capture_output=True, text=True, timeout=3, env=environment)
+    except subprocess.TimeoutExpired:
+        # A busy user bus can outlast a short query while the build is healthy.
+        # Retry the read once. Repeated timeout retains normal failure cleanup.
+        probe = subprocess.run(command, capture_output=True, text=True, timeout=10, env=environment)
     group = probe.stdout.strip()
     if probe.returncode or not group:
         return None
@@ -144,7 +159,10 @@ def run_sandbox(snapshot: Path, output: Path, program: str, request: dict,
             raise ValueError("Byte and task limits must be positive integers")
     limits["max_files"] = int(limits["max_files"])
     limits["max_output_bytes"] = int(limits["max_output_bytes"])
-    tree_usage(snapshot, limits)
+    input_limit = limits.get("max_input_bytes", limits["max_output_bytes"])
+    if type(input_limit) is not int or input_limit <= 0:
+        raise ValueError("Input byte budget must be a positive integer")
+    tree_usage(snapshot, {**limits, "max_output_bytes": input_limit})
     toolchain = config.get("toolchain", {})
     prefix = Path(toolchain.get("python_prefix", sys.prefix)).resolve()
     if prefix != Path(sys.prefix).resolve() or not (prefix / "bin/python").is_file():
@@ -156,7 +174,7 @@ def run_sandbox(snapshot: Path, output: Path, program: str, request: dict,
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise FileExistsError("Output must be a fresh empty private job directory")
     output.mkdir(parents=True, exist_ok=True)
-    source_inventory = {p.relative_to(snapshot).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+    source_inventory = {p.relative_to(snapshot).as_posix(): _stream_digest(p)
                         for p in sorted(snapshot.rglob("*")) if p.is_file()}
     (output / "request.json").write_text(json.dumps(request, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     (output / "source_manifest.json").write_text(json.dumps(source_inventory, indent=2), encoding="utf-8")
@@ -194,12 +212,12 @@ def run_sandbox(snapshot: Path, output: Path, program: str, request: dict,
     (output / "fontconfig.xml").write_text(
         '<fontconfig><dir>/usr/share/fonts</dir><dir>/fonts/windows</dir>'
         '<dir>/texlive/texmf-dist/fonts/opentype</dir>'
-        '<cachedir>/work/.fontcache</cachedir></fontconfig>', encoding="utf-8")
+        '<cachedir>/tmp/fontcache</cachedir></fontconfig>', encoding="utf-8")
     environment = {"PATH": path_env, "HOME": "/work/home", "TMPDIR": "/tmp", "LANG": "C.UTF-8",
                    "LC_ALL": "C.UTF-8", "MPLCONFIGDIR": "/work/.matplotlib", "MPLBACKEND": "Agg",
                    "FONTCONFIG_FILE": "/work/fontconfig.xml", "XDG_CACHE_HOME": "/work/.cache",
                    "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
-                   "PYTHONDONTWRITEBYTECODE": "1", "PAPER_OUTPUT_DIR": "/work",
+                   "PYTHONDONTWRITEBYTECODE": "1", "PAPER_INPUT_DIR": "/input", "PAPER_OUTPUT_DIR": "/work",
                    "PAPER_PARAMETERS": json.dumps(request.get("parameters", {}), allow_nan=False)}
     for key, value in environment.items():
         command += ["--setenv", key, value]
@@ -263,8 +281,17 @@ def run_sandbox(snapshot: Path, output: Path, program: str, request: dict,
             record["returncode"] = process.returncode
             tree_usage(output, limits)
             if process.returncode:
-                raise RuntimeError("Isolated worker failed; inspect stdout.log")
-        after = {p.relative_to(snapshot).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                tail = (output / "stdout.log").read_bytes()[-8192:].decode("utf-8", errors="replace")
+                causes = re.findall(r"(?m)^([A-Za-z][A-Za-z0-9_.]*(?:Error|Exception):[^\n]*)", tail)
+                cause = next((item for item in causes if not item.startswith("subprocess.CalledProcessError:")), None)
+                cause = cause or (causes[-1] if causes else "worker exited without a Python exception")
+                record["failure_diagnostics"] = {
+                    "returncode": process.returncode, "primary_exception": cause[:1000],
+                    "stdout_log": "stdout.log", "tail_lines": tail.splitlines()[-20:],
+                    "source_manifest": "source_manifest.json",
+                }
+                raise RuntimeError(f"Isolated worker failed (exit {process.returncode}): {cause[:1000]}; inspect retained stdout.log")
+        after = {p.relative_to(snapshot).as_posix(): _stream_digest(p)
                  for p in sorted(snapshot.rglob("*")) if p.is_file()}
         if source_inventory != after:
             raise RuntimeError("Source snapshot changed during build")

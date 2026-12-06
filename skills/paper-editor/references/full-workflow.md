@@ -30,7 +30,7 @@
 | 阶段 | 主要输入 | 主要输出 | 通过条件 |
 | --- | --- | --- | --- |
 | PROJECT_VERIFY | 实际 MCP、项目身份、项目契约、当前版本 | 项目核验记录 | project_id、根目录、当前稿、权限和交付路径均由实际工具核对 |
-| RESEARCH_PREFLIGHT | 项目文献索引、公开学术来源、目标期刊及可选 Zotero | 约三篇参考论文记录和文献证据边界 | DOI、题名、作者、出版信息和实际阅读范围可追溯 |
+| RESEARCH_PREFLIGHT | literature-research、Zotero、公开学术来源、目标期刊 | 约三篇参考论文记录和文献证据边界 | DOI、题名、作者、出版信息和实际阅读范围可追溯 |
 | EVIDENCE_AUDIT | 材料索引、实验结果、图源索引、引用索引、现有正文 | 事实登记、Claim–Evidence Ledger、缺口清单 | 数值、图表、引用和结论均有来源或明确标记为待验证 |
 | STORY_BLUEPRINT | 事实登记、参考论文分析、期刊要求 | WRITING_BRIEF.md 的论文级和章节级蓝图 | 科学问题、研究缺口、贡献边界和证据链一致 |
 | FIGURE_STORYBOARD | 论文级主张、真实数据、图源、参考图设计原则 | Figure–Claim–Results 表和图件规格 | 每张图有科学主张、数据来源、子图顺序、图注和编辑源计划 |
@@ -38,17 +38,17 @@
 | MANUSCRIPT_WRITING | 已通过的 Brief、证据账本、图件规格 | 双语正文候选、图注、表格和引用变更 | 对照真实基稿与成文样例核表达方向，交实际稿，主张不超出证据 |
 | SCIENTIFIC_AND_VISUAL_REVIEW | 正文候选、图件源、引用和目标期刊规范 | 科学审查、图文关系审查、批注处理表 | 作者指出的问题在实际改稿中复核，来源、双语和图注一致，实质冲突单独记录 |
 | TEX_BUILD | 当前受控 TeX、依赖快照、构建配置 | 构建 ID、PDF、日志、源和依赖哈希 | 真实构建入口通过，交叉引用、字体、图表、溢出和页布局已检查 |
-| DRIVE_REVIEW_AND_VERSION_DELIVERY | 已核 PDF、构建回执、版本授权与所选渠道 | 本机产物、MCP 文件或可选 Drive 审阅链接及版本回执 | 所选渠道的身份、大小、SHA256、语言和稿件范围匹配 |
+| DRIVE_REVIEW_AND_VERSION_DELIVERY | 已核 PDF、构建回执、版本授权 | Drive 审阅链接或正式版本回执 | 文件 ID、父目录、大小、SHA256、语言和稿件范围匹配 |
 
 [论文表达与编辑验收](editorial-review.md)说明不同章节、统计图和方法图的写作要求。先用真实候选检查一个关键阅读问题，再推进同一获准范围。沿项目既有记录保存作者接受的表达、图件选择与返工意见。实际构建与审阅状态按[验收项](quality-gates.md)记录。
 
 ## 文献预研与写作技能的关系
 
-RESEARCH_PREFLIGHT 复用项目已有的文献索引、合法公开来源和可选 Zotero 集成。用户已安装 literature-research 时可用其检索能力。每条文献独立记录元数据、实际阅读范围与支持关系。
+RESEARCH_PREFLIGHT 使用现有 literature-research 和 Zotero。它不复制检索器、PDF 下载器或书库数据库。
 
-写作 AI 用本包的 Brief、证据、章节和编辑规则安排叙事、结构和图件。Nature Writing 与 Nature Figure 可在用户已安装时补充使用。Codex 或可访问工程的本地 AI 提供已核材料和引用，Chat 只使用当前可见的工具。
+每轮写作先执行[统一科研论文写作协议](scientific-writing-protocol.md)，实际联合读取 Nature Writing、[Manchester Academic Phrasebank 当前章节](phrasebank-sections.md)及 Anti-Defensive Writing，图件、图表排版和图注自动叠加 Nature Figure 与 Figure Panel Provenance。Codex 端提供已核科研材料、文献预研记录、证据账本和 WRITING_BRIEF.md。Chat 端不能假设能读取 Codex 本机技能、运行本地 shell 或直接访问 Zotero。
 
-先确定图件要证明的科学结论，再以真实数据和可编辑图源实现。webPaperWriting 和所选项目连接负责获准的源文件修改、构建、渲染、版本与交付。Drive 为可选渠道，纯本地项目沿用本机产物和授权的 MCP 文件交付。
+Nature Writing 决定图要证明的科学结论。Nature Figure 决定如何准确、清晰和可编辑地表达该结论。webPaperWriting 和所选项目连接负责项目内的源文件、构建、渲染、检查、版本和 Drive 交付。
 
 ## WRITING_BRIEF.md 的使用边界
 
@@ -83,3 +83,9 @@ WRITING_BRIEF.md 是写作决策和跨宿主交接文件。
 - Drive 上传完成不等于用户已在 ChatGPT 中打开或批注。
 - 只有真实工具回执、文件哈希和实际查看范围可以支撑对应的完成表述。
 
+
+## 接续、图件与投稿的当前默认
+
+新会话先沿[作者决定与双端接续](author-decisions-and-handoff.md)核当前基稿、作者有效决定和最新增量材料。重点图先展示真实参考来源与本稿数据样图，方向清楚时继续同组制作。投稿清单记录本篇所需材料及语言，Cover Letter 默认一句工作概括和三项有据贡献，再补目标期刊要求的声明。草稿构建可保留显式证据缺项，投稿就绪验收解决对应问题。
+
+行为回放使用[去识别案例](workflow-regression-cases.md)。静态规则检查、实际模型选择和工具执行按各自证据报告。

@@ -1,11 +1,12 @@
-webPaperWriting
+webPaperWriting 2.0.0
+Copyright 2026 webPaperWriting contributors.
 
-The project code, documentation and original synthetic examples are licensed under the Apache License, Version 2.0. See LICENSE. The project includes generic code adapted from the maintainers' research-writing adapters for source and revision guards, isolated build workers, audit records, and PDF review.
+The original project code, documentation and synthetic examples, including the maintainers' generic research-writing adapters and original writing/figure guides, are licensed under the Apache License, Version 2.0. See LICENSE. The rights holder has authorized the original guides added after V0.8.1 for release under the same license. These guides are independently authored instructions based on general scientific-writing and visualization principles; public sources are identified in their accompanying provenance notes. Apache-2.0 adaptations from Yuan1z0825/nature-skills retain their attribution in the bundled guide provenance. Publisher paper text, figures, templates and datasets are not licensed by this project or bundled as original work.
 
-WebCodex is the external Runner and tool runtime used by the full hosted workflow. It is separately distributed under Apache-2.0 at https://github.com/yyjeqhc/webcodex .
+Third-party components retain their own licenses and attribution. The bundled Anti-Defensive Writing instructions are copyright (c) 2026 Kiterlin, under the MIT License. Their original rulebook and full license are retained in skills/paper-editor/references/anti-defensive-writing.md and anti-defensive-writing-LICENSE.md. A separately generated anti-defensive-writing skill carries the same rule bytes and its upstream license.
 
-The optional in-chat viewer redistributes PDF.js and Adobe CMaps. Their notices, licenses, source versions and hashes accompany the resources under paper-studio/paper_studio/gateway/preview_vendor/.
+The optional in-chat PDF viewer includes PDF.js modules and Adobe character maps. Their license texts, versions and source hashes accompany them under paper-studio/paper_studio/gateway/preview_vendor/ in LICENSE, CMAPS_LICENSE and SOURCE.json.
 
-The bundled Anti-Defensive Writing instructions are copyright (c) 2026 Kiterlin, licensed under the MIT License. The full license accompanies the instructions in skills/paper-editor/references/anti-defensive-writing-LICENSE.md.
+WebCodex Native, OpenAI tunnel-client, TeX Live, system fonts, Microsoft PowerPoint, Zotero and optional Python libraries are independently installed and retain their terms. PyMuPDF is available under AGPL or commercial terms. No permission to redistribute third-party journal templates, research paper assets, reviews, datasets or credentials is implied. Academic Phrasebank is accessed through its official website under its applicable terms.
 
-TeX Live, system fonts, Zotero, Microsoft Office, the OpenAI tunnel-client and optional Python libraries are independently installed and retain their terms. PyMuPDF is available under AGPL or commercial terms. No third-party journal templates, research datasets, or manuscript files are included.
+The scoped LICENSE and NOTICE inside skills/paper-editor apply to that skill's original material and list its exceptions. Existing App connections, independently maintained skills, assets and unrelated root licenses remain outside a skill-only update's licensing scope.

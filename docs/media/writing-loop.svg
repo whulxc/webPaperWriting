@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="376" viewBox="0 0 1100 376" role="img" aria-labelledby="title desc">
+<title id="title">One sentence, traced back to its data</title><desc id="desc">Three synthetic fixtures show baseline and candidate means of 74 and 78 percent. The revised sentence correctly reports a gain of four percentage points.</desc>
+<rect x="0" y="0" width="1100" height="376" rx="16" fill="#102b33"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="36" y="32" width="10" height="10" rx="2" fill="#c9eb8f"/><text x="57" y="42" font-size="13" fill="#d4e7dc" letter-spacing="2.2">WEBPAPERWRITING</text>
+<text x="1060" y="42" text-anchor="end" font-size="13" fill="#c6ddda">SYNTHETIC EXAMPLE</text>
+<text x="37" y="106" font-size="48" font-weight="700" fill="#fff9e8" letter-spacing="-2">What changed in this sentence?</text>
+<rect x="37" y="139" width="484" height="202" rx="9" fill="#fbf8ec"/>
+<text x="58" y="171" font-size="12" font-weight="bold" fill="#385d5e" letter-spacing="1.3">01  /  EXPERIMENT FILE</text>
+<g fill="#213f43" font-size="14"><text x="58" y="205">FIXTURE</text><text x="296" y="205" text-anchor="end">BASELINE</text><text x="472" y="205" text-anchor="end">CANDIDATE</text></g>
+<g stroke="#ced6c9" stroke-width="1"><path d="M58 216H497M58 244H497M58 272H497M58 300H497"/></g>
+<g fill="#203c3f" font-size="17"><text x="58" y="237">01</text><text x="296" y="237" text-anchor="end">72%</text><text x="472" y="237" text-anchor="end">77%</text><text x="58" y="265">02</text><text x="296" y="265" text-anchor="end">74%</text><text x="472" y="265" text-anchor="end">78%</text><text x="58" y="293">03</text><text x="296" y="293" text-anchor="end">76%</text><text x="472" y="293" text-anchor="end">79%</text></g>
+<g font-size="18" fill="#175942" font-weight="bold"><text x="58" y="326">Mean</text><text x="296" y="326" text-anchor="end">74%</text><text x="472" y="326" text-anchor="end">78%</text></g>
+<rect x="538" y="139" width="525" height="202" rx="9" fill="#d7edb2"/>
+<text x="561" y="171" font-size="12" font-weight="bold" fill="#36543c" letter-spacing="1.3">02  /  RESULTS PARAGRAPH</text>
+<text x="561" y="212" font-size="21" fill="#58665a">“Accuracy improved by 4%.”</text><path d="M561 204L816 204" stroke="#ad543e" stroke-width="2.6"/>
+<text x="561" y="257" fill="#13382c" font-family="Georgia, serif" font-size="26">Mean accuracy rose from</text><text x="561" y="288" fill="#13382c" font-family="Georgia, serif" font-size="26">74% to 78% across three fixtures.</text>
+<text x="561" y="323" font-size="19" font-weight="bold" fill="#15563c">A gain of 4 percentage points.</text>
+</g></svg>

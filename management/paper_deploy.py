@@ -19,11 +19,14 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import socket
 import stat
 import subprocess
 import sys
 import time
 import tomllib
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'paper-studio'))
@@ -313,6 +316,12 @@ def compute(profile, *, deployment_id, release_path=None, release_sha256=None, c
         old_root = str(Path(config['release']['manifest_path']).parent)
         if old_root == str(release_root):
             fail('ALREADY_DEPLOYED', 'The instance already references this release')
+        if 'path' in config['release']:
+            previous_root, _, previous_identity = _release_identity(config['release']['path'], None)
+            if (str(previous_root) != old_root or any(
+                    config['release'].get(key, value) != value for key, value in previous_identity.items())):
+                fail('RELEASE_PATH_MISMATCH', 'The registered release path differs from its verified manifest')
+            identity = {**identity, 'path': str(release_root)}
         config['extension_version'] = manifest['version']; config['release'] = identity
         release = {'path': str(release_root), 'release_sha256': manifest['release_sha256'],
                    'release_id': manifest['release_id'], 'version': manifest['version'],
@@ -407,6 +416,216 @@ def compute(profile, *, deployment_id, release_path=None, release_sha256=None, c
     return plan, {Path(entry['path']): (originals[Path(entry['path'])], targets[Path(entry['path'])]) for entry in files}
 
 
+def _health_file_signature(path, maximum):
+    """Inspect owned metadata without reading profile credentials."""
+    path = absolute(str(path), "Tunnel health metadata")
+    information = path.lstat()
+    if (not stat.S_ISREG(information.st_mode) or information.st_nlink != 1
+            or information.st_uid != os.getuid() or information.st_mode & 0o022
+            or information.st_size > maximum):
+        fail("TUNNEL_HEALTH_BINDING", "Tunnel health metadata is not an owned ordinary file")
+    return (information.st_dev, information.st_ino, information.st_size,
+            information.st_mtime_ns, information.st_ctime_ns)
+
+
+def _health_base_url(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 100:
+        fail("TUNNEL_HEALTH_ENDPOINT", "An exact loopback health base URL is required")
+    try:
+        parsed = urlsplit(value)
+        valid = (parsed.scheme == "http" and parsed.hostname == "127.0.0.1"
+                 and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+                 and parsed.username is None and parsed.password is None
+                 and parsed.port is not None and 1 <= parsed.port <= 65535)
+    except ValueError:
+        valid = False
+    if not valid or value.rstrip("/") != "http://127.0.0.1:" + str(parsed.port):
+        fail("TUNNEL_HEALTH_ENDPOINT", "Only the registered numeric IPv4 loopback endpoint is admitted")
+    return value.rstrip("/"), parsed.port
+
+
+def _health_process_identity(pid, argv, binary):
+    proc = Path("/proc") / str(pid)
+    if proc.stat().st_uid != os.getuid() or (proc / "exe").resolve() != binary.resolve():
+        fail("TUNNEL_HEALTH_PROCESS", "The health listener process identity changed")
+    actual = [part.decode("utf-8") for part in (proc / "cmdline").read_bytes().split(b"\0") if part]
+    if actual != argv:
+        fail("TUNNEL_HEALTH_PROCESS", "The original Tunnel startup arguments changed")
+    if os.stat(proc / "ns/net").st_ino != os.stat("/proc/self/ns/net").st_ino:
+        fail("TUNNEL_HEALTH_PROCESS", "The health process is outside the current network namespace")
+    fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    return fields[19]
+
+
+def _health_listener_inode(pid, port):
+    proc = Path("/proc") / str(pid)
+    owned = set()
+    for path in (proc / "fd").iterdir():
+        try:
+            target = os.readlink(path)
+        except OSError:
+            continue
+        match = re.fullmatch(r"socket:\[([0-9]+)\]", target)
+        if match:
+            owned.add(match.group(1))
+    listeners = []
+    for line in (proc / "net/tcp").read_text().splitlines()[1:]:
+        fields = line.split()
+        address, encoded_port = fields[1].split(":")
+        if fields[3] == "0A" and int(encoded_port, 16) == port:
+            if address != "0100007F":
+                fail("TUNNEL_HEALTH_LISTENER", "The registered health listener is not bound exclusively to 127.0.0.1")
+            listeners.append(fields[9])
+    if len(listeners) != 1 or listeners[0] not in owned:
+        fail("TUNNEL_HEALTH_LISTENER", "The exact health listener is not owned by the original Tunnel process")
+    return listeners[0]
+
+
+def _health_url_metadata(path):
+    from paper_studio.security.policy import safe_read
+    return safe_read(path.parent, path.name, 512).decode("ascii").strip()
+
+
+def _health_binding(alias, raw, tunnel_id):
+    from management.paper_tunnels import BINARY, PROFILE_DIR
+    if (sys.platform != "linux" or not isinstance(alias, str) or not LABEL.fullmatch(alias)
+            or raw.get("alias") != alias or raw.get("process_running") is not True
+            or not isinstance(tunnel_id, str) or not re.fullmatch(r"tunnel_[0-9a-f]{32}", tunnel_id)):
+        fail("TUNNEL_HEALTH_BINDING", "A running registered Linux Tunnel identity is required")
+    process = raw.get("process")
+    if not isinstance(process, dict):
+        fail("TUNNEL_HEALTH_BINDING", "The original Tunnel startup metadata is missing")
+    profile = absolute(str(PROFILE_DIR / (alias + ".yaml")), "Original Tunnel profile")
+    health_file = absolute(str(Path.home() / ".local/state/tunnel-client/health" / (alias + ".url")),
+                           "Original Tunnel health URL file")
+    if (process.get("alias") != alias or process.get("profile_name") != alias
+            or process.get("tunnel_id") != tunnel_id
+            or process.get("profile_dir") != str(PROFILE_DIR)
+            or any(raw.get(key) != str(profile) for key in ("profile_path", "config_path"))
+            or any(process.get(key) != str(profile) for key in ("profile_path", "config_path"))
+            or raw.get("health_url_file") != str(health_file)
+            or process.get("health_url_file") != str(health_file)):
+        fail("TUNNEL_HEALTH_BINDING", "The alias, profile and health metadata disagree")
+    command = process.get("command")
+    if not isinstance(command, str) or len(command) > 4096:
+        fail("TUNNEL_HEALTH_PROCESS", "The original startup command is missing")
+    argv = shlex.split(command)
+    if len(argv) != 6 or Path(argv[0]).resolve() != BINARY.resolve() or argv[1] != "run":
+        fail("TUNNEL_HEALTH_PROCESS", "The original startup command is not the installed Tunnel client")
+    pairs = list(zip(argv[2::2], argv[3::2]))
+    if len(dict(pairs)) != 2 or dict(pairs) != {"--profile-dir": str(PROFILE_DIR), "--profile": alias}:
+        fail("TUNNEL_HEALTH_PROCESS", "Only the original registered profile startup is admitted")
+    profile_signature = _health_file_signature(profile, MAX_FILE)
+    health_signature = _health_file_signature(health_file, 512)
+    base, port = _health_base_url(_health_url_metadata(health_file))
+    if raw.get("health_url") != base + "/healthz":
+        fail("TUNNEL_HEALTH_ENDPOINT", "The CLI and original health URL file disagree")
+    candidates = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid != os.getuid() or (entry / "exe").resolve() != BINARY.resolve():
+                continue
+            actual = [part.decode("utf-8") for part in (entry / "cmdline").read_bytes().split(b"\0") if part]
+            if actual == argv:
+                candidates.append(int(entry.name))
+        except (OSError, UnicodeError):
+            continue
+    if len(candidates) != 1:
+        fail("TUNNEL_HEALTH_PROCESS", "The original Tunnel process is not unique")
+    pid = candidates[0]
+    start_ticks = _health_process_identity(pid, argv, BINARY)
+    inode = _health_listener_inode(pid, port)
+    return {"alias": alias, "tunnel_id": tunnel_id, "profile": profile, "profile_signature": profile_signature,
+            "health_file": health_file, "health_signature": health_signature, "base_url": base,
+            "port": port, "pid": pid, "start_ticks": start_ticks, "argv": argv, "binary": BINARY,
+            "listener_inode": inode}
+
+
+def _health_binding_unchanged(binding):
+    return (
+        _health_file_signature(binding["profile"], MAX_FILE) == binding["profile_signature"]
+        and _health_file_signature(binding["health_file"], 512) == binding["health_signature"]
+        and _health_base_url(_health_url_metadata(binding["health_file"]))[0] == binding["base_url"]
+        and _health_process_identity(binding["pid"], binding["argv"], binding["binary"]) == binding["start_ticks"]
+        and _health_listener_inode(binding["pid"], binding["port"]) == binding["listener_inode"]
+    )
+
+
+def _read_guest_loopback_health(port, route):
+    """One credential-free bounded GET, without changing any host routes."""
+    if type(port) is not int or not 1 <= port <= 65535 or route not in {"/healthz", "/readyz"}:
+        fail("TUNNEL_HEALTH_ENDPOINT", "Only the registered health and readiness routes are admitted")
+    request = ("GET " + route + " HTTP/1.0\r\nHost: 127.0.0.1:" + str(port)
+               + "\r\nConnection: close\r\n\r\n").encode("ascii")
+    deadline = time.monotonic() + 3
+    data = bytearray()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
+        connection.settimeout(3)
+        connection.bind(("127.0.0.2", 0))
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_DONTROUTE, 1)
+        connection.connect(("127.0.0.1", port))
+        connection.sendall(request)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Bounded health read exceeded its deadline")
+            connection.settimeout(remaining)
+            chunk = connection.recv(min(4096, 12289 - len(data)))
+            if not chunk:
+                break
+            data.extend(chunk)
+            if len(data) > 12288:
+                fail("TUNNEL_HEALTH_RESPONSE", "The health response exceeds 12 KiB")
+    header, separator, body = bytes(data).partition(b"\r\n\r\n")
+    if not separator or len(header) > 8192 or len(body) > 4096:
+        fail("TUNNEL_HEALTH_RESPONSE", "A bounded complete HTTP response is required")
+    lines = header.split(b"\r\n")
+    match = re.fullmatch(rb"HTTP/1\.[01] ([1-5][0-9]{2}) [\x20-\x7e]*", lines[0])
+    if not match:
+        fail("TUNNEL_HEALTH_RESPONSE", "The listener returned an invalid HTTP status line")
+    headers = {}
+    for line in lines[1:]:
+        name, colon, value = line.partition(b":")
+        if not colon or not re.fullmatch(rb"[A-Za-z0-9-]+", name) or name.lower() in headers:
+            fail("TUNNEL_HEALTH_RESPONSE", "The listener returned malformed or duplicate HTTP headers")
+        headers[name.lower()] = value.strip()
+    if b"transfer-encoding" in headers:
+        fail("TUNNEL_HEALTH_RESPONSE", "The health response must use plain bounded HTTP/1.0 framing")
+    length = headers.get(b"content-length")
+    if length is not None and (not length.isdigit() or int(length) != len(body)):
+        fail("TUNNEL_HEALTH_RESPONSE", "The health response body is incomplete")
+    status = int(match.group(1))
+    return {"http_status": status, "status_line": lines[0].decode("ascii"),
+            "body_bytes": len(body), "body_sha256": digest(body),
+            "redirect_refused": 300 <= status <= 399, "followed_redirect": False}
+
+
+def _guest_health_readback(alias, raw, tunnel_id, endpoints):
+    observation = {"method": "guest_loopback_bound_source", "source_address": "127.0.0.2",
+                   "destination_address": "127.0.0.1", "credentials_used": False,
+                   "routes_modified": False, "responses": {}, "binding_verified": False}
+    try:
+        binding = _health_binding(alias, raw, tunnel_id)
+        observation["binding"] = {
+            key: binding[key] for key in ("alias", "tunnel_id", "base_url", "port", "pid", "start_ticks", "listener_inode")}
+        for endpoint in endpoints:
+            if not _health_binding_unchanged(binding):
+                fail("TUNNEL_HEALTH_BINDING", "The bound Tunnel listener changed before readback")
+            try:
+                observation["responses"][endpoint] = _read_guest_loopback_health(binding["port"], "/" + endpoint)
+            except (OSError, TimeoutError, DeployError) as error:
+                observation["responses"][endpoint] = {
+                    "http_status": None, "error": getattr(error, "code", type(error).__name__)}
+        if not _health_binding_unchanged(binding):
+            fail("TUNNEL_HEALTH_BINDING", "The bound Tunnel listener changed during readback")
+        observation["binding_verified"] = True
+    except (OSError, ValueError, UnicodeError, KeyError, IndexError, DeployError) as error:
+        observation["error"] = getattr(error, "code", type(error).__name__)
+    return observation
+
+
 class SystemHost:
     """Real local operations; tests substitute a recording fake."""
 
@@ -462,7 +681,23 @@ class SystemHost:
             fail('TUNNEL_IDENTITY_INVALID', 'Tunnel runtime returned an invalid identity')
         if len(set(identities)) > 1:
             fail('TUNNEL_IDENTITY_CONFLICT', 'Tunnel runtime returned conflicting identities')
-        return {**safe_runtime(raw), 'tunnel_id': identities[0] if identities else None}
+        result = {**safe_runtime(raw), 'tunnel_id': identities[0] if identities else None}
+        missing = [name for name in ('healthz', 'readyz')
+                   if result.get(name) is None or type(result.get(name)) is int and result[name] == 0]
+        if result.get('process_running') is True and result['tunnel_id'] and missing:
+            cli_health = {name: result.get(name) for name in ('healthz', 'readyz')}
+            readback = _guest_health_readback(alias, raw, result['tunnel_id'], missing)
+            sources = {name: 'tunnel_client_cli' for name in cli_health}
+            if readback['binding_verified']:
+                for name, observed in readback['responses'].items():
+                    if observed.get('http_status') is not None:
+                        result[name] = observed['http_status']
+                        sources[name] = 'guest_loopback_bound_source'
+            result['health_observation'] = {
+                'cli': cli_health, 'effective': {name: {'status': result.get(name), 'source': sources[name]}
+                                                for name in cli_health},
+                'readback': readback}
+        return result
 
     def processes(self):
         rows = []
@@ -551,6 +786,8 @@ def observe(profile, host, *, release_root=None, tunnel=True):
         except Exception as error:
             state = {'error': getattr(error, 'code', type(error).__name__)}
         result['tunnel'] = {key: state.get(key) for key in ('process_running', 'healthz', 'readyz', 'tunnel_id', 'error')}
+        if 'health_observation' in state:
+            result['tunnel']['health_observation'] = state['health_observation']
         ok = ok and state.get('process_running') is True and state.get('healthz') == 200 and state.get('readyz') == 200 \
             and state.get('tunnel_id') == profile['tunnel']['tunnel_id']
     result['ready'] = ok

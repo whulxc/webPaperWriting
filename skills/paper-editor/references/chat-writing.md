@@ -1,8 +1,16 @@
 # web论文写作：Chat 写作入口
 
-本文中的 Drive 路线适用于已配置且选择该渠道的项目。无 Drive 的项目可继续本地工作，并按[文件交付策略](file-delivery-policy.md)使用实际可用且获准的 MCP 文件接收。`drive_links_only` 只在连接明确返回该设置时生效。
-
 本入口用于普通 ChatGPT 写作聊天。按所选 App/Tunnel 的真实能力，使用 Codex 交接的材料完成论文正文、图源调整、排版、审阅和已获准的交付。
+
+## 当前 Chat 完成写作
+
+翻译全文或章节、生成中英文对照、润色、按批注修订、排版和制作审阅 PDF，由当前 Chat 主笔。Chat 沿本项目已准入的读取、编辑、构建、渲染、视觉审阅与 Drive 工具完成成稿；通过 Runner 执行构建仍属于本次 Chat 写作，不需要另开 Codex 会话。用户提到工程路径、中文、TeX 或“做成 PDF”，不自动构成跨会话委托。
+
+只有作者明确点名让 Codex 处理本轮任务，或已获相应委托授权、确需补实验材料、修复代码/字体环境、登记构建目标等工程专项时，才按[项目 Codex 联络](project-codex-messages.md)处理相应范围。工程补料或适配请求只列具体缺项、源文件和验收条件，Chat 保留正文、语言、结构与审阅责任；作者明确委托 Codex 全文翻译时按其原话执行。
+
+中文配方未登记或不适配时，先核当前源稿、目标语言、引擎、字体及 `paper_build_plan` 等实际能力。在获准的候选源位置完成可完成的中文译稿并读回，核公式、数字、引用及双语对应；仅使用已准入的模板与构建参数做适配。注册或环境能力确实缺失时，报告准确入口、错误和影响，交已完成译稿并请求该项工程修复。构建缺口不把整稿写作转包，也不能用旧英文 PDF 冒充中文审阅件。仅有只读权限时先在聊天中完成用户所需译文或审阅意见，如实说明尚未写入和构建。
+
+发现此前已误发给 Codex 时，只查原 `request_id`、目标、同轮状态与已有产物，不重投、不另开重复任务、不作无必要的取消。读取已完成产物的基线和 SHA 后作为候选审查；有活动任务可能写同一文件时，避让该冲突文件，先完成独立可做部分，再核最新源接续，保留作者与其他会话的修改。
 
 ## 本轮动笔前
 
@@ -16,7 +24,7 @@
 
 每篇论文优先使用一个专用普通 ChatGPT 聊天和一个目标 App/Tunnel。首次选择该 App 后，通过其实际工具确认真实 `project_id`、根目录与授权范围，并把本轮范围与既有材料衔接。用户首轮明确给出 `tunnel_id` 时，对照宿主可见的连接信息或可信 App–隧道映射核验。宿主未显示隧道身份且无可信映射时，分别报告已核的项目与未核的指定隧道。发现映射冲突时暂停依赖该连接的项目操作，给出同一连接的恢复步骤。后续同一聊天沿用已确认的绑定，用户可直接说“继续润色”“改图2”或“展示修订版”，无需重复 `@` 或重述项目 ID；实际工具参数仍携带真实 `project_id` 及要求的配置身份。
 
-每次起草、续写、翻译、润色或按批注返修前，都读取并应用本包的[反防御写作原文](anti-defensive-writing.md)。后续回合继续使用同一份规则，按原文的检查流程整理本轮文字，直接向用户交付写作结果，无需复诵加载状态。纯取件、构建状态查询和文件交付按各自定向入口执行。
+每次起草、续写、翻译、润色、章节修改或按批注返修前，执行[统一科研论文写作协议](scientific-writing-protocol.md)，实际联合读取 Nature Writing、[Anti-Defensive Writing 原文](anti-defensive-writing.md)及 [Manchester Academic Phrasebank 当前章节模块](phrasebank-sections.md)。科学主线、段落功能及主张与证据由 Nature Writing 梳理，Phrasebank 提供表达功能与衔接逻辑，Anti-Defensive Writing 精简冗余与无依据弱化。每轮定向读取本项目最新材料交接、作者已确认意见与项目专属写作规则。图件、图表排版和图注再读 Nature Figure 与 Figure Panel Provenance。读取失败准确报告缺项及影响，实际联合流程未完成时如实记录。纯取件、构建状态查询和文件交付按各自定向入口执行。
 
 规则只作用于 Chat 的写作表达。项目事实、引用证据、作者决定、真实执行结果和权限继续按本工作流核对。保留证据要求的不确定性、研究范围、方法条件、负面结果和必要限定。Codex 材料入口沿用科研证据与本机执行规则。
 
@@ -61,13 +69,13 @@ PPTX 制作按任务选择一条执行路线。用户明确选择本地或云端
 PPTX 图源的 Drive 副本保留 `.pptx` 文件及其 Office MIME 类型，上传后核对远端大小、SHA 和本地源身份。用户明确要求 Google Slides 时，另行记录转换稿与本地 PPTX 的对应关系及实际核验范围。Drive 展示文件和批注按已知 ID 回收至同一项目。
 
 
-文字对照审阅保留当前稿号，受控生成审阅 TeX 及 PDF。用户要求应用修改时，持续编辑当前manuscript/workdir，不自动升新论文版本；项目启用受管版本时改按[受管版本](managed-versions.md)：只在 draft 版本内编辑（working 双语主稿与 `working/deps` 支持文件；`.bib`、新增 `\input` 文件和增删图表经依赖候选与结构声明进入新 revision），已发布版本先 restore。构建前使用实际可用的 `paper_build_plan` 核当前主稿 SHA、递归输入与预期快照；未配置目标时报告缺口，不把旧稿配方当当前入口。获准且实际可用的构建工具生成独立输出并保留任务/输入关联；`paper_manuscript_build`存在时沿用其bNNN/rb约定，旧接口不假设相同命名。指定引擎、固定字体兼容 hook 和搜索目录由可信项目配置注入，不向 ChatGPT开放任意命令或任意 TeX hook。旧PDF标历史。完整论文任务交实际PDF，真实阻塞则交已完成源稿及缺口；图件任务交编辑源和实际预览，只读PDF审查不擅自构建。静态、编译、视觉、Drive上传和用户下载分别验收。
+文字对照审阅保留当前稿号，受控生成审阅 TeX 及 PDF。用户要求应用修改时，持续编辑当前manuscript/workdir，不自动升新论文版本；项目启用受管版本时改按[受管版本](managed-versions.md)：只在 draft 版本内编辑（working 双语主稿与 `working/deps` 支持文件；`.bib`、新增 `\input` 文件和增删图表经依赖候选与结构声明进入新 revision），已发布版本先 restore。构建前使用实际可用的 `paper_build_plan` 核当前主稿 SHA、递归输入与预期快照；未配置目标时报告缺口，不把旧稿配方当当前入口。获准且实际可用的构建工具生成独立输出并保留任务/输入关联；`paper_manuscript_build`存在时沿用其bNNN/rb约定，旧接口不假设相同命名。指定引擎、固定字体兼容 hook 和搜索目录由可信项目配置注入，不向 ChatGPT开放任意命令或任意 TeX hook。历史 PDF 仅按本轮指定版本取件并标明原身份。完整论文任务交实际PDF，真实阻塞则交已完成源稿及缺口；图件任务交编辑源和实际预览，只读PDF审查不擅自构建。静态、编译、视觉、Drive上传和用户下载分别验收。
 
 批注任务先按 [annotated-pdf](annotated-pdf.md) 匹配被批注真实版本和哈希，在新候选稿处理 resolved / needs-author，不按坐标猜旧稿身份。该旧参考的发布步骤仅在本轮已有版本/云端发布授权时执行，局部修正本身不产生发布授权。
 
-默认展示路径覆盖论文 PDF、图件、PPTX 和页预览。需要 Chat 看到本地文件时，先复用已核项目 Drive 链接；需要上传时核实当前项目实际支持的单文件展示或原 Publisher 入口，再按实际回执给出链接。Chat 视觉审阅通过 Drive 连接器按已核 ID 查看所需文件或页面。本机继续构建、渲染、检查和返回文字/元数据。展示不额外新建正式论文版。
+默认展示路径覆盖论文 PDF、图件、PPTX 和页预览。先复用已核项目 Drive 链接；普通论文主 PDF 及 Desktop 项目已归档版本的主 PDF 用 `paper_copy_to_drive_desktop(build_id, expected_sha256, version, language)` 落地到项目 Desktop 目录，再用 Chat Google Drive 插件在回执指定的项目文件夹内等待同步并核验远端身份。旧 Schema 的兼容入口见[文件交付策略](file-delivery-policy.md#论文-pdf-的默认交付)。图件、PPTX、页预览继续沿各自已配置的文件流程。Chat 视觉审阅按已核 Drive ID 查看所需文件或页面，本机继续构建、渲染、检查和返回文字/元数据。
 
-`drive_links_only` 模式的展示和视觉审阅不使用项目连接 `image`、工件 `export`、ResourceLink/resource、预览 widget、二进制分片或聊天附件。附件请求按[文件交付策略](file-delivery-policy.md)处理。Drive 失败时记录该目标的具体缺口，继续已授权修复。无 Drive 时继续本机工作，并按[文件交付策略](file-delivery-policy.md)报告本机文件和可用链接。
+每次交付先读实时 `paper_project_context.review_delivery` 与当前能力，按[统一文件交付策略](file-delivery-policy.md)核现有权限、实际版本与 PDF/PNG 身份。Google Docs/Slides 导出并上传独立 PDF 后交链接，可编辑原件保留。Drive 失败时检查宿主实际可用的 Chat 附件或 sandbox，核真实文件接收与字节。手机连续滚动按交付目标处理，实际手机阅读状态逐项记录。
 
 ## Drive 稿件展示格式
 
@@ -78,16 +86,16 @@ PPTX 图源的 Drive 副本保留 `.pptx` 文件及其 Office MIME 类型，上�
 ```markdown
 {版本} 已归档，全文修订标记版已发布。
 
-[{版本} 中文全文修订标记版（{页数} 页）](https://drive.google.com/file/d/{中文标记稿文件ID}/view)
+[{版本} 中文全文修订标记版（{页数} 页）](https://drive.google.com/file/d/{中文标记稿文件ID}/view?usp=drivesdk)
 {本轮修改了什么，以及上一版批注在何处保留。}
 
-[{版本} 英文全文修订标记版（{页数} 页）](https://drive.google.com/file/d/{英文标记稿文件ID}/view)
+[{版本} 英文全文修订标记版（{页数} 页）](https://drive.google.com/file/d/{英文标记稿文件ID}/view?usp=drivesdk)
 {英文稿中的可视修订痕迹。}
 
-[{版本} 英文全文净稿（{页数} 页）](https://drive.google.com/file/d/{英文净稿文件ID}/view)
+[{版本} 英文全文净稿（{页数} 页）](https://drive.google.com/file/d/{英文净稿文件ID}/view?usp=drivesdk)
 {简述英文净稿的阅读范围及已纳入的修改。}
 
-[{版本} 中文全文净稿（{页数} 页）](https://drive.google.com/file/d/{中文净稿文件ID}/view)
+[{版本} 中文全文净稿（{页数} 页）](https://drive.google.com/file/d/{中文净稿文件ID}/view?usp=drivesdk)
 {简述中文净稿的阅读范围及已纳入的修改。}
 ```
 
@@ -114,9 +122,14 @@ PPTX 图源的 Drive 副本保留 `.pptx` 文件及其 Office MIME 类型，上�
 
 当用户要求完整论文、整稿重构、重大贡献重定位或图表序列重排时，先读取 full-workflow.md 和项目 WRITING_BRIEF.md，再选择 REVISION 或 REBUILD。局部润色、单图修订和已知版本取件继续走快速入口。
 
-本包的 Brief、章节与编辑验收规则用于科学主线、Claim–Evidence 关系、段落和图件设计。Nature Writing 与 Nature Figure 为可选的外部技能，只有实际已安装且适合本轮任务时才调用。事实、文献支持与权限仍按项目证据和工具回执核验。
+ChatGPT 端按[统一协议](scientific-writing-protocol.md)读取实际可见的 Nature Writing、Nature Figure 与 Figure Panel Provenance 入口及本轮模块。Nature Writing 负责科学故事、Claim–Evidence 关系、章节、段落和关键句功能。Nature Figure 负责将已确认的科学主张表达为准确、清晰和尽可能可编辑的图件。它们不会替代 Codex 的事实核对、literature-research、Zotero 或项目索引，也不会让 Chat 获得本地 shell 或额外写入权限。
 
 开始写作前，Chat 先读取 WRITING_BRIEF.md 及其定向来源。Codex 交接的参考论文必须带有 DOI、实际阅读范围、页码或图号和证据等级。只有实际查看图件页面或图像时才声明完成图件分析。三篇参考论文是结构学习的默认数量，不限制 Introduction、Related Work 和 Discussion 的普通文献检索。
 
 完整任务先交付蓝图和证据缺口，涉及科学主张、实验结果、图件重设计或独立论文身份的取舍交给作者确认。确认后再通过所选项目连接和 webPaperWriting 执行获准编辑、构建、PDF 审阅和 Drive 交付。Chat 端不得把本地模拟、文件存在或 Drive 上传成功写成 ChatGPT 已读或用户已审阅。
 
+
+
+## 原生 PPTX 框架图微调
+
+用户要求复刻作者母版或校准科研架构图时，默认读取[PowerPoint 原生视觉校准](powerpoint-visual-calibration.md)，沿 `paper_pptx_inspect → paper_pptx_edit → PowerPoint 渲染 → 图像对照 → 新候选检查` 循环。每轮以稳定对象 ID 与完整嵌套组关系定位修改，查看真实 PNG、像素差、半透明叠加和局部区域，再决定后续几何或样式微调。用既有构建文件入口另存新 PPTX 候选，保留逐轮版本和实际回执。

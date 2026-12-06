@@ -689,7 +689,11 @@ def _drive_reference(row, version, revision):
     fields = ('file_id', 'url', 'name', 'bytes', 'sha256', 'mime_type', 'verified_at',
               'metadata_verified', 'server_sha256_verified', 'expected_identity_verified',
               'owner_only_verified', 'official_publication', 'chat_readback_verified')
-    result = {key: receipt[key] for key in fields if key in receipt}
+    from paper_studio.drive.preview_link import normalize_verified_receipt
+    proof = {key: receipt[key] for key in (*fields, 'cloud_verified', 'cloud_status') if key in receipt}
+    proof.setdefault('url', '')
+    normalized = normalize_verified_receipt(proof)
+    result = {key: normalized[key] for key in fields if key in normalized}
     result.update(projection='file_reference', audit_record_included=False,
                   inherited=(row['version'], row['revision']) != (version, revision),
                   from_version=row['version'], from_revision=row['revision'])

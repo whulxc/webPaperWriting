@@ -1,6 +1,6 @@
 # 文献身份与项目引用
 
-检索和稿件证据审查优先复用项目文献索引、合法公开来源和实际已安装的文献工具。本技能维护 `paper_zotero_*` 的项目范围和引用核验流程。Zotero 为可选集成，未配置时使用已有 BibTeX 和来源记录继续写作。使用 Zotero 时核对实际库、版本和授权范围，首次集成先 dry-run。
+统一检索、IDEA 与 MANUSCRIPT 证据审查交 `$literature-research`；本技能继续维护web论文写作与受控 `paper_zotero_*` 接续流程。正式主库为当前实际 Zotero 库，优先复用已验证的 Zotero 10 接入；具体版本仍以状态工具返回为准。Drive 为按任务实时查询的补充文献源。首次集成先 dry-run，不因检索而全库盘点或迁移。已验证的 Local API、Pyzotero、官方授权与安全凭据存储按现有实现复用，不为统一接口安装第二套桥接。
 
 先查 `paper_capabilities` 的该项目 Zotero 动作范围，再按真实状态查询库与 Collection。另一项目已有持久授权、同一 Windows 桌面或已安装 Skill，均不自动授予当前项目导入、集合管理或 BibTeX 写权限。`not_configured`、`permission_denied`、冲突与网络错误分别保留，不静默切到其他连接。
 

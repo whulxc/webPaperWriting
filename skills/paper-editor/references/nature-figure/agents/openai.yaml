@@ -1,0 +1,6 @@
+interface:
+  display_name: Nature Figure
+  short_description: Scientific figures, editable schematics and plot QA
+  default_prompt: 使用 nature-figure 设计科研图，先核对科学结论和输入证据，再绘制并检查可编辑的 SVG/PPTX 图件。
+policy:
+  allow_implicit_invocation: true

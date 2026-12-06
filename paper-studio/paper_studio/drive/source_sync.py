@@ -461,7 +461,18 @@ def sync(cfg,args,policy):
                       'project_folder_id':folders['project'],'files':[{k:item[k] for k in ['source_path','id','bytes','sha256','md5','url']} for item in receipt['files']]}
             manifest_raw=encoded(manifest);manifest_path=snapshot.parent/'sync-manifest.json'
             if manifest_path.exists():
-                if safe_read(snapshot.parent,'sync-manifest.json',4*1024*1024)!=manifest_raw:fail('DRIVE_SYNC_MANIFEST_CONFLICT','Immutable snapshot manifest differs from its verified remote mapping')
+                previous_raw=safe_read(snapshot.parent,'sync-manifest.json',4*1024*1024)
+                if previous_raw!=manifest_raw:
+                    previous=json.loads(previous_raw)
+                    def without_navigation(document):
+                        if not isinstance(document,dict) or not isinstance(document.get('files'),list) or any(not isinstance(row,dict) for row in document['files']):
+                            fail('DRIVE_SYNC_MANIFEST_CONFLICT','Immutable snapshot manifest has an invalid mapping')
+                        return {**document,'files':[{key:value for key,value in row.items() if key!='url'} for row in document['files']]}
+                    if without_navigation(previous)!=without_navigation(manifest):
+                        fail('DRIVE_SYNC_MANIFEST_CONFLICT','Immutable snapshot manifest differs from its verified remote mapping')
+                    # Old metadata supplied its own navigation URL. That field
+                    # cannot change the identity or bytes of an existing manifest.
+                    manifest_raw=previous_raw
             else:safe_write_new(snapshot.parent,'sync-manifest.json',manifest_raw);manifest_path.chmod(0o400)
             identity={'bytes':len(manifest_raw),'sha256':sha(manifest_raw),'md5':hashlib.md5(manifest_raw).hexdigest()}
             receipt['manifest']=transfer(manifest_path,'sync-manifest.'+expected+'.json',folders['Sources'],identity,'@manifest')

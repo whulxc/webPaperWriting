@@ -1,6 +1,6 @@
 """Research builds over native Plugin v1; rb IDs are not native Job IDs.
 
-Adapted from prior project-scoped idempotency, private snapshots, immutable publication and
+Adapted from IF/V6 idempotency, private snapshots, immutable publication and
 worker identity checks. No client-selected commands or host environment.
 """
 from __future__ import annotations
@@ -67,22 +67,73 @@ def _lifecycle_status(cfg,build_id):
             s={**s,'status':'recovery_required','error':{'code':'WORKER_LOST','message':'Worker identity is absent or dead; operator recovery required'}}
     return s
 
-def read_status(cfg,build_id,tail_lines=0):
+def read_status(cfg,build_id,tail_lines=0,figure_log_offset=None):
     s=_lifecycle_status(cfg,build_id)
     job=job_path(cfg,build_id)
-    if s['status']=='completed':
-        for a in s.get('artifacts',[]):
-            p=job/'output'/a['path'];no_links(p)
-            if not p.is_file() or p.stat().st_nlink!=1 or file_sha(p)!=a['sha256']:fail('ARTIFACT_TAMPERED','Published artifact integrity check failed',path=a['path'])
+    # New publications expose completed only after their final status/index
+    # commit leaves its per-job guard. Legacy records keep their existing checks.
+    committing=s['status']=='completed' and bool(s.get('publication_durability'))
+    with locked(cfg,'publication-'+build_id) if committing else contextlib.nullcontext():
+        if committing:s=_lifecycle_status(cfg,build_id)
+        if s['status']=='completed':
+            for a in s.get('artifacts',[]):
+                p=job/'output'/a['path'];no_links(p)
+                if not p.is_file() or p.stat().st_nlink!=1 or file_sha(p)!=a['sha256']:fail('ARTIFACT_TAMPERED','Published artifact integrity check failed',path=a['path'])
+    if figure_log_offset is not None:
+        if s.get('kind') != 'figure' or s.get('status') not in {'completed','failed','recovery_required'}:
+            fail('LOG_NOT_AVAILABLE','Full figure logs are available for terminal figure jobs')
+        if type(figure_log_offset) is not int or figure_log_offset < 0:
+            fail('INVALID_ARGUMENT','Use the zero-based character offset returned by the preceding page')
+        raw = safe_read(job/'output','stdout.log',64*1024*1024)
+        log = raw.decode('utf-8',errors='replace')
+        if figure_log_offset > len(log):
+            fail('INVALID_ARGUMENT','Requested position is past the end of this log')
+        end = min(figure_log_offset+16384,len(log))
+        s['figure_log'] = {'path':'output/stdout.log','sha256':sha(raw),'encoding':'UTF-8 with replacement',
+                           'offset':figure_log_offset,'total_characters':len(log),'text':log[figure_log_offset:end],
+                           'next_offset':end if end < len(log) else None}
     if tail_lines:
         if not isinstance(tail_lines,int) or not 0<=tail_lines<=80:fail('INVALID_ARGUMENT','tail_lines must be 0..80')
         p=job/'worker.log';s['log_tail']=p.read_text(errors='replace')[-32768:].splitlines()[-tail_lines:] if p.exists() else []
         if (job/'output/stdout.log').exists():
-            raw=safe_read(job/'output','stdout.log',64*1024*1024)
-            s['engine_log_tail']=raw[-32768:].decode('utf-8',errors='replace').splitlines()[-tail_lines:]
+            try:
+                raw=safe_read(job/'output','stdout.log',64*1024*1024)
+            except StudioError as error:
+                if s['status'] not in {'queued','running'} or error.code not in {'REVISION_CONFLICT','NOT_FOUND'}:
+                    raise
+                # The live engine appends to stdout while the request reads status.
+                # Preserve the job state and let the next poll read a stable tail.
+                s['engine_log_tail']=[]
+                s['engine_log_tail_status']='retry_after_write'
+            else:
+                s['engine_log_tail']=raw[-32768:].decode('utf-8',errors='replace').splitlines()[-tail_lines:]
     return s
 
 def _save_status(cfg,job,value,exclusive=False):
+    if value.get('status')=='completed' and value.get('publication_durability'):
+        from paper_studio.provider.publication import persist_file,persist_directories,clear_completion_fields
+        with locked(cfg,'publication-'+job.name):
+            try:
+                atomic_json(job/'status.json',value,exclusive)
+                raw=encoded(value)
+                persist_file(job/'status.json',sha(raw),len(raw),readonly=False)
+                persist_directories([job,job.parent,job.parent.parent])
+                job_index.observe(cfg,job.name,value)
+            except BaseException as error:
+                failed={**value,'status':'failed','finished_at':time.time(),
+                        'error':{'code':'PUBLICATION_NOT_DURABLE','message':'Build publication writeback failed',
+                                 'exception_type':type(error).__name__}}
+                # Readers sharing the guard cannot observe the tentative
+                # completed record while a recoverable writeback error unwinds.
+                clear_completion_fields(failed)
+                try:
+                    atomic_json(job/'status.json',failed)
+                    job_index.observe(cfg,job.name,failed)
+                except BaseException as rollback_error:
+                    error.add_note('Failed-state persistence also failed: '+type(rollback_error).__name__)
+                    raise error from rollback_error
+                raise
+        return
     atomic_json(job/'status.json',value,exclusive)
     job_index.observe(cfg,job.name,value)
 
@@ -124,20 +175,29 @@ def snapshot_paths(cfg,request):
     if not isinstance(selected,list) or not selected or len(selected)>cfg.get('limits',{}).get('max_files',2048):fail('INPUT_LIMIT','A bounded nonempty input_paths list is required')
     return sorted(set(selected))
 
-def prepare_snapshot_working_directory(root, request):
-    """Create only a validated recipe cwd before the snapshot is handed to a worker."""
-    if 'working_directory' not in request:
+def prepare_snapshot_working_directory(root, request, *, trusted_recipe=False):
+    """Materialize recipe directories without adding snapshot input files.
+
+    Search directories are admitted only after submit has prepared the request
+    through the execution policy. Ordinary snapshot callers retain cwd behavior.
+    """
+    from paper_studio.latex.worker import directory_option, directory_options, snapshot_directory
+    directories = []
+    if 'working_directory' in request:
+        directories.append(directory_option(request['working_directory']))
+    if trusted_recipe:
+        directories.extend(directory_options(request))
+    if not directories:
         return
-    from paper_studio.latex.worker import directory_option, snapshot_directory
     root = no_links(Path(root))
-    relative = directory_option(request['working_directory'])
-    target = root if relative == '.' else root / relative
-    no_links(target)
-    if not target.is_relative_to(root):
-        fail('PATH_DENIED', 'Working directory must stay inside the snapshot')
-    target.mkdir(parents=True, exist_ok=True)
-    # Keep the worker's existing alias/outside/missing-directory check intact.
-    snapshot_directory(root, relative)
+    for relative in dict.fromkeys(directories):
+        target = root if relative == '.' else root / relative
+        no_links(target)
+        if not target.is_relative_to(root):
+            fail('PATH_DENIED', 'Recipe directories must stay inside the snapshot')
+        target.mkdir(parents=True, exist_ok=True)
+        # Keep the worker's existing alias/outside/missing-directory check intact.
+        snapshot_directory(root, relative)
 
 
 def snapshot(cfg,dest,request):
@@ -419,6 +479,8 @@ def submit(cfg,kind,request,*,drive_reference_value=None):
                 from paper_studio.versions.lifecycle import capture_snapshot
                 snap=capture_snapshot(cfg,job/'source',request)
             else:snap=snapshot(cfg,job/'source',request)
+            if kind=='tex' and cfg.get('execution_policy'):
+                prepare_snapshot_working_directory(job/'source',request,trusted_recipe=True)
             if recovery and snap['sha256']!=recovery['snapshot_sha256']:
                 fail('TEX_RECOVERY_INPUT_CHANGED','TeX inputs changed during recovery snapshot capture; no worker was launched')
             if request.get('_input_manifest_sha256') and snap['sha256']!=request['_input_manifest_sha256']:
@@ -606,10 +668,21 @@ def worker(cfg,build_id):
             relative=p.relative_to(out)
             if any(part.startswith('.') for part in relative.parts):continue
             artifacts.append({'path':relative.as_posix(),'bytes':size,'sha256':file_sha(p),'mime_type':mimetypes.guess_type(p.name)[0] or 'application/octet-stream'})
-        manifest={'schema':'paper-studio.build-manifest.v1','build_id':build_id,'project_id':cfg['project_id'],'kind':kind,'input':record['snapshot'],'config_revision':record['config_revision'],'code_sha256':record['code_sha256'],'request_sha256':record['request_sha256'],'result':result,'artifacts':artifacts,'completed_at':time.time()}
+        from paper_studio.provider.publication import seal_outputs,persist_file,persist_directories
+        durability=seal_outputs(out,artifacts,parent_directories=[job,job.parent,job.parent.parent])
+        manifest={'schema':'paper-studio.build-manifest.v1','build_id':build_id,'project_id':cfg['project_id'],'kind':kind,'input':record['snapshot'],'config_revision':record['config_revision'],'code_sha256':record['code_sha256'],'request_sha256':record['request_sha256'],'result':result,'artifacts':artifacts,'publication_durability':durability,'completed_at':time.time()}
         atomic_json(job/'manifest.json',manifest,True)
-        s.update(status='completed',finished_at=time.time(),artifacts=artifacts,result=result,manifest_sha256=file_sha(job/'manifest.json'),generated=True,resource_link_returned=False,chatgpt_bytes_received=False,user_opened=False)
+        manifest_raw=encoded(manifest)
+        persist_file(job/'manifest.json',sha(manifest_raw),len(manifest_raw))
+        persist_directories([job,job.parent,job.parent.parent])
+        s.update(status='completed',finished_at=time.time(),artifacts=artifacts,result=result,manifest_sha256=file_sha(job/'manifest.json'),publication_durability=durability,generated=True,resource_link_returned=False,chatgpt_bytes_received=False,user_opened=False)
+        # Completion persistence and index observation remain inside the failure
+        # handler. A writeback failure follows the ordinary failed-job path.
+        _save_status(cfg,job,s)
+        return s
     except BaseException as exc:
+        from paper_studio.provider.publication import clear_completion_fields
+        clear_completion_fields(s)
         is_drive=record.get('kind')=='drive'
         if is_drive:
             from paper_studio.drive.publisher import public_receipt

@@ -1,70 +1,111 @@
-# AI onboarding
+# 给 Codex 和 Chat 的接入说明
 
-Use this guide when an AI assistant installs webPaperWriting, connects a paper workspace, or resumes work. The public release tag is **V0.8.1**, the Python distribution version is `0.8.1`, and the writing skill has its own version. Development rules for changing this repository are in `AGENTS.md`.
+先读取本篇项目的 AGENTS、项目记忆和交接，确认科研根、论文身份与现有稿。安装[软件 2.0.0 和写作技能 0.9.33](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0)，用本次发行的校验清单核对文件。[安装](INSTALL.md) · [平台与交付](COMPATIBILITY.md)
 
-## Start with the offline example
+安装 wheel 后，配套源码仍提供 integrations/mcp、示例与指南。用已有工程升级时保留其项目配置、连接和写作路径，并从安装后的命令检查实际版本。
 
-Read `docs/INSTALL.md` and `docs/COMPATIBILITY.md` for the actual operating system. Use the current environment's Python executable and a new absolute output directory chosen for the example.
+## Codex 首次接入
 
-```text
-python -m pip install .
-paper-demo create --output-root /absolute/new/paper-demo
-paper-demo inspect --project-root /absolute/new/paper-demo
+用户要在 Chat 查看训练、运行或服务器文件时，先沿本工程已有私有登记绑定专属服务器根。当前工程的 `paper_project_context.server_read` 或 `paper_capabilities` 提供可读范围，Chat 通过现有 `paper_read_files` 的 `@server` 路径实时查询。已有绑定自动沿用，新会话按工程恢复。[服务器直接读取与首次登记](SERVER_READ.md)
+
+用户说“调用 web论文写作的文献管理归纳”时，在当前工程执行 `paper-literature sync`。首次绑定时从现有工程配置取值，缺少的项目集合或文件夹才向作者询问。完成后给出本地知识库位置和版本，Chat 可沿已配对项目连接读取。已配 Drive 共享时，在实际读回核验后给出长期导航及共同版本。方法或审查需要原页时，使用 `paper-literature ask`。[文献同步与查证](PROJECT_LITERATURE.md)
+
+项目已经有知识库时，普通方法、假设、实验设计审查和论文写作问题需要文献依据便先用只读 `paper-literature recall --question "<当前问题>"`。按返回的当前版本卡片和出处回答，证据不足再回原页核查。旧环境沿 `status → CURRENT.json → cards.jsonl` 接续。用户明确新增、整理或同步材料时进入刷新流程。[首次整理和普通问题示例](LITERATURE_QUICKSTART.md)
+
+1. 核对官方仓库、发行版本、校验和和当前宿主，安装用户选定的发行包。
+2. Windows 首次 setup 先按实际 WSL 检查结果继续，采用返回的发行版、路径和命令。在选定 WSL 安装工作流后继续。Linux 和 macOS 按选定执行宿主继续。运行 `paper-project setup --project-root <实际科研根> --project-id <本篇ID>`，新建或沿用本篇的唯一写作根。私有状态目录由 `--state-root` 指定，已有实例使用 `--connection-config`。
+3. 按返回的步骤核工具链、Runner、项目注册和隧道。需要登录或用户选择时只请求当前必要动作。没有完成云连接时保留实际状态。
+4. 整理科研问题、方法、冻结设置与结果、可绘图数据、可编辑图源、书目及作者决定。大数据和权重保留来源路径。先前材料与当前实验不一致时给出具体缺项。
+5. 选择性配置本篇私有 Drive 目录与 Zotero 集合。用户要求结合指定文献制定方法或做技术审查时，整理本篇工程基线和文献清单，生成已填好的 Chat 提示和审查返回标识。BibTeX 可独立接续。[指定文献分析流程](PROJECT_LITERATURE.md)
+6. 提供已填好的短 Chat 提示，写明实际连接、稿件和下一任务。接管所需的长规则与证据留在项目入口。
+
+`setup` 创建的配置草案只表示本地准备完成。实际项目在线、可编辑、可构建、可交付和 Chat 可读各有自己的验收结果。
+
+上游环境、首次隧道受保护授权和独立论文 Gateway 的最短示例见[安装接入](INSTALL.md#上游环境与论文网关的最短接入)。首次登记仅给本篇 PaperWriting，实际 tools/list 出现 paper_* 后再确认论文连接可用。
+
+Chat 显示「服务器未能完成 MCP 设置」时，保留原表单的工程隧道和已登记的身份验证方式。Codex 先查这一轮请求是否到达，再沿该隧道实际启动的命令核对初始化、`tools/list` 和每个工具声明的界面模板。每个 `ui.resourceUri` 或 `openai/outputTemplate` 都应能由同一连接的 `resources/read` 读回。修复并复核原连接后，在 Chat 原表单点「创建为插件」。以该工程的普通 Chat 实际能调用 `paper_capabilities` 作为验收。
+
+## Codex App 委托普通 Chat
+
+用户说“让本项目已有 Chat 分析刚才的问题，读工程，把依据带回来”时，按实际原生会话工具定位当前有效的普通 ChatGPT 对话，整理并发送本轮任务，持续回读同一轮回复，将结论、依据和原会话链接带回 Codex。指定原样发送的短消息沿用用户原文。同名会话结合分区和工程身份定位，仍不明确时才询问。
+
+用户明确选择常用目标后，可用 `paper-project chat-target` 按工程保存真实编号。读工程使用本篇已配对连接，并核 Chat 实际读到的内容。用户说“开个 Chat 帮我分析”时，默认直接给中性开场链接，在同账号找到唯一的新对话后发送工程任务，等到同轮完成再带回答复。[App 会话委托](APP_CHAT_ROUTING.md)
+
+## 配置可信构建入口
+
+新工程先在本篇私有连接配置中按实际期刊模板登记可信的 `execution_policy.tex_targets` 或 `chapter_workflow`。明确入口文件、引擎、书目后端、依赖与输出根，再用实际 `paper_build_plan` 核对可用性。可参考随源码提供的 `examples/bilingual_sections/run.py`，其合成实例展示中英文模板、材料交接、可信构建与两次修订。将科研材料归集到 PaperWriting 后继续完成这一步，再向作者报告具备构建能力。
+
+## Chat 首次接管
+
+选择配对的项目连接，粘贴 Codex 给的短提示。先读 `paper_runtime_status` 返回的项目，再调用 `paper_capabilities` 和 `paper_project_context`。当前 Chat 按 `writing_workflow` 直接接手作者的写作、整稿翻译与审阅任务。已打开的 Chat 可重新查询这两个只读入口。读取最新交接、基稿与作者已确认的决定后，在本项目准入范围内写稿、编译和交付。[写稿与翻译](WORKFLOW.md#在当前-chat-完成写稿和翻译)
+
+需要文献依据时，从 `paper_project_context` 的 `project_literature` 取本篇知识入口，读取当前版本的相关卡片及出处。工具尚无该字段时，沿本篇默认 HANDOFF 登记的入口继续。已有会话在下一轮知识任务开始时重新核 CURRENT 或 Drive 固定导航，按实际可见的本地版或共同版作答。
+
+用实时 `tools/list` 发现签名。换绑可用的连接中，写入、构建和文件交付携带当前绑定版本。发生冲突时重新读取项目，核对实际差异。工具目录的静态快照位于 [tools.schema.json](../integrations/mcp/tools.schema.json)，项目权限仍以当前能力返回为准。
+
+## 日常写作与补材料
+
+“继续写论文”“改图2”“构建 PDF”沿用已核项目和作者授权。全文设计读写作 Brief、实际范文与证据，局部修改定位对应原文。关于三种角色的参考论文、图件视觉参考和文献支持范围，使用共享技能中的相应模块。
+
+缺材料时输出一段可直接贴回 Codex 的消息，包含本篇身份和基稿、要支撑的句子或图、所需数据或来源、统计口径及希望交回的文件。Codex 补到同一工程并返回交接编号，Chat 读取该次增量继续写作。
+
+## 构建和打开 PDF
+
+按当前构建计划提交实际源与依赖哈希，沿 build ID 查询终态。Drive 路线复用已核同一文件，或同步本次完成的 PDF 后核云端身份再给直达链接。
+
+连接启用 `pdf_preview.allow_completed_builds` 且允许文件交付时，新稿预览使用实际返回的参数。例如下列值全部来自本次已核项目、绑定和构建。
+
+```json
+{
+  "project_id": "my-paper",
+  "expected_config_revision": "CURRENT_CONFIG_SHA256",
+  "version": "review-r01",
+  "build_ids": {"en": "CURRENT_COMPLETED_BUILD_ID"},
+  "expected_sha256": {"en": "CURRENT_PRIMARY_PDF_SHA256"}
+}
 ```
 
-For a wheel installation, replace `.` with the downloaded wheel path. The example writes synthetic inputs, two manuscript revisions, simulated feedback, and `PROJECT_STATE.json`. Read `DEMO_REPORT.md` and `review/changes.diff` before describing its outcome. All experimental values and acceptance decisions in the demo are synthetic.
+将这些参数传入实际 `paper_pdf_preview`。中文键为 `zh`，可只选一种语言或两种。只登记归档 `version/build_ids` 的已管理连接传 `project_id` 与当前 `expected_config_revision`，按配置选择归档。旧固定连接保留空参数 `{}` 入口。预览组件成功返回只说明组件已准备，真实 Chat 打开状态按实际记录。只允许 Drive 链接的连接沿用该配置。
 
-Configure a local MCP client with the `command` and `args` from `integrations/mcp/stdio-demo.json`, replacing the command with your installed executable path and supplying the absolute project path. The example adapter runs as follows.
+## 无账号合成演示
 
-```text
-paper-demo serve --project-root /absolute/new/paper-demo
+```sh
+paper-demo create --output-root /absolute/new/synthetic-paper
+paper-demo inspect --project-root /absolute/new/synthetic-paper
+paper-demo serve --project-root /absolute/new/synthetic-paper
 ```
 
-Use the host's MCP configuration format. `stdio` clients launch this command as a subprocess. Protocol messages use standard output, diagnostics use standard error, and the host manages process lifetime. [MCP transport specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)
+本地 MCP 客户端按 [stdio-demo.json](../integrations/mcp/stdio-demo.json)启动三项只读演示工具。实际科研项目按 [stdio-project.json](../integrations/mcp/stdio-project.json)启动已配置 Gateway。演示的反馈为模拟，完整项目仍需自己的 Runtime、连接和构建机。
 
-Discover the example's three read-only tools through `tools/list`. Call `paper_runtime_status`, `paper_project_context`, and `paper_read_files` using their returned input schemas. Check that the project is `synthetic-quickstart`, inspect its continuation record, and read the requested current manuscript and evidence. The example is a narrow synthetic adapter. The real project gateway and its full tool catalog are described below.
+作者说“分析科研工程”或要求在论文目录外分析数据和方法时，核对本地授权的实际科研根，使用已登记的 research_* 工具。[科研工程分析](RESEARCH_PROJECT.md)
 
-## Connect a research project
+## 服务器数据补料
 
-Identify the user's existing research root, authoritative paper directory, and allowed operations. Read its existing project instructions and handoff before creating anything. A usual paper workspace is `<research-root>/PaperWriting`; an established workspace can keep its current location.
+Chat 需要服务器上的连续记录或未导出材料时，先读当前项目上下文、HANDOFF 和 `reviews/server-analysis/README.md`。项目已登记固定方法后，Chat 可在同目录的唯一工单中写请求，活跃 Codex 用本项目适配器核验、提交和收回派生图与出处，Chat 再读同一份状态和结果。源码版本、数据许可、资源和图像预览按本项目实际登记验收。详细流程见[科研工程分析](RESEARCH_PROJECT.md#服务器数据补料)，共享技能的 `references/server-analysis-handoff.md` 提供双端操作规则。
 
-Install the release and generate or install the writing skill with `paper-skill`. For a new paper workspace, use `paper-bootstrap --help` to supply the actual root and project ID. Existing papers use explicit mappings to their own sources and build targets. The deployment configuration belongs in the user's private configuration directory.
+新工程选择启用服务器补料时，Codex 完成固定方法登记，并在本项目 HANDOFF 加入上述 README 的相对入口和接单方式。存量工程由作者或本轮明确任务选择启用后，按同样步骤补齐。Chat 沿最新 HANDOFF 进入当前工单；初次部署是否可用以实际服务器请求和结果验收为据。
 
-Start with the [read-only instance template](../instances/instance.template.json), replacing every placeholder with your own registration. The [stdio project template](../integrations/mcp/stdio-project.json) is a template for launching `paper-gateway --config <absolute-private-instance.json>`. The gateway uses the configured WebCodex Native runtime, authorized project roots, and trusted provider. Follow the matching WebCodex release's configuration guide to install that runtime and register the project. The public release does not include a personal Runner registration or cloud credentials. [WebCodex upstream](https://github.com/yyjeqhc/webcodex)
+## 长链科研接续
 
-For ChatGPT, the user configures their own supported MCP connection or tunnel and installs the skill in that host. For a local MCP client, launch the stdio gateway using that client's configuration syntax. A skill package supplies writing instructions; tool discovery comes from the configured server.
+制定、归档或接管跨阶段科研方案，或给出已绑定的长链 Drive 入口时，默认使用该项目长链流程，完整方案与版本留在稳定的 Drive 目录。Codex 先核原工程、当前作业、数据许可、预算和授权，在项目 HANDOFF 登记实际长链入口。已登记目录自动沿用，缺少或歧义时才补项目目录，日常改稿沿原入口。Chat 负责科学讨论、关键阶段取舍与独立审查，Codex 负责工程执行验证和跨会话交接，服务器执行获准计算。
 
-## Discover before editing
+新旧会话先读长链 CURRENT、HANDOFF 和 CURRENT 指定的完整协议，按原始 UTF-8 字节核 SHA-256。共享技能的 `scripts/longchain_check.py` 提供离线只读校验，普通 Chat 按其实际 Drive 工具取得完整原件和核验信息。进度更新沿原协议，科学方案改变新增版本；先保存收据、上传读回，再切 CURRENT。关键阶段真实投递指定 Chat 并核同轮答复，无接口时保留待审。交付结论、关键取舍、下一步、已核 Drive 链接和一句接管提示。[项目接续说明](RESEARCH_PROJECT.md#长链科研与-drive-共同入口)
 
-The full catalog is generated from the implementation in `paper-studio/paper_studio/contracts.py` and published at `integrations/mcp/tools.schema.json`. At runtime, call `tools/list` to discover the host catalog and `paper_capabilities` to determine which tools and actions the project admits. Use the returned input schemas for arguments.
+Chat 先形成科学方案时，按已选项目的真实 Drive 目录归档完整协议、HANDOFF 与 CHANGELOG，读回原件后切 CURRENT，再提供已核链接和一句接管提示。Codex 接手后核索引与完整协议，执行、阶段审查和证据回传沿同一入口。已有协议支持仅状态更新。
 
-1. Read `paper_runtime_status` to discover authorized project IDs and the current runtime.
-2. Pass the selected `project_id` to `paper_capabilities` and `paper_project_context`. Keep the returned configuration revision when an operation accepts `expected_config_revision`.
-3. Read the project brief, continuation record, current source, and relevant evidence. When `continuation.status` is `source_conflict`, show the conflicting source identities and resolve the baseline with the author before a dependent edit.
-4. Use the current source revision and required hashes when staging an authorized change. Poll the returned build or request ID to reconcile asynchronous outcomes.
-5. Report source changes, completed builds, review artifacts, and author acceptance according to their actual receipts.
+## 详细计划的默认交付
 
-| User intent | Tool route when admitted |
-| --- | --- |
-| Find a registered version or figure | `paper_index_get` with the explicit version, revision, language, and role |
-| Read current material | `paper_material_get` or project-scoped `paper_read_files` |
-| Save a bilingual section candidate | `paper_section` with its material and predecessor identities |
-| Review selected proposed edits | `paper_review_proposal`, including the author's decisions before apply |
-| Build a trusted TeX entry | `paper_build_plan`, then `paper_tex_build_submit`, then `paper_build_status` |
-| Retrieve a completed artifact | `paper_build_artifact`, following the project's delivery policy |
-| Verify references | scoped BibTeX/Zotero tools and original source evidence |
-| Deliver a review file to Drive | `paper_publish_to_drive` with the exact completed build identity |
+用户说“整理详细的 XXX 计划”时，使用技能的 `references/detailed-plan-template.md`，列出阶段及总墙钟耗时、GPU·h、CPU、RAM、存储估算和依据。交付完整版本化协议、同内容 Drive PDF 的已核审阅链接和简短 Codex 执行提示。已授权执行连续推进，无需逐阶段用户审核；只要求计划时不启动任务。[计划与长链接管](WORKFLOW.md#详细计划与长链接管)
 
-Linux/WSL supplies the controlled build backend. Windows and macOS use their documented core capabilities and a configured Linux build host for controlled execution. A capability reported as configured still requires the requested operation's actual completion evidence.
+## 科研成果的在线审阅
 
-## Keep writing scoped
+每次交付从当前项目的 `paper_project_context.review_delivery` 和 `paper_capabilities.review_delivery` 读取实时规则，新旧长会话都沿这一入口接续。本轮结果默认交项目 Drive 的实际 PDF 审阅副本，图件优先同源 PNG，保留相关 PPTX/DOCX 等可编辑源。副本存在时先核项目、版本、类型、字节与父目录后复用，只交本轮相关版本。
 
-Use the skill's `references/editorial-review.md` for paragraph responsibilities, wording, figures, and author feedback. For a small revision, locate the replaceable text and preserve already accepted material. For a new paper or major restructure, read `references/full-workflow.md` and prepare a project brief, evidence audit, and story blueprint before drafting.
+Google Docs/Slides 先导出本次完整 PDF 并实际上传，读回其独立 PDF 文件身份后，给 `https://drive.google.com/file/d/<已核实际文件ID>/view?usp=drivesdk` 链接。交付前查询现有权限与当前账号可读性，权限调整按作者另行明确授权。手机连续滚动作为交付目标，未经手机亲测时标“手机阅读未实测”。
 
-A useful user request gives the intended reader, target section, baseline, and deliverable. For example, ask to revise a results paragraph against the current table, retain the accepted opening sentence, and produce a candidate with a short explanation of the changes. Existing project facts supply the scientific substance.
+Drive 实际失败时，沿宿主当前真实可用且获准的 Chat 附件或 sandbox 通道交付同一文件。connector 的文件限制与宿主批准继续执行。链接、文件接收、逐页查看和用户打开分别记录。完整策略见配套技能 `references/file-delivery-policy.md`。
 
-After an authorized revision, update the project's existing continuation entry with its actual source paths, hashes, decisions, and next task. A new conversation reads that entry and verifies the live sources. Keep credentials and personal account metadata in private configuration.
+当前项目实际提供 `paper_project_context.codex_sessions` 时，Chat 可以按 `references/project-codex-messages.md` 发现绑定工程的真实 Codex 会话，依用户明确续发或新建指令投递并核目标轮次助手回复。
 
-## 中文交接提示词
 
-请按本仓库的 AI 接入指南检查我的操作系统和 Python 环境，先在我指定的全新目录运行合成示例。读取示例的当前稿、证据与接续记录，告诉我两轮修订改了哪些内容。接入真实论文时，先核对我选定的工程、当前稿源和允许修改的范围，再按 web论文写作完成本轮任务。构建、批注接受和对外交付各自记录实际结果。
+新工程或既有项目需要固定 Codex 主会话时，使用[主会话登记](PROJECT_CODEX.md)。按已核工程身份提供私有会话登记，Codex 可在 setup 一次接入。切换实例的工程通过原 profile 同步当前配置与项目清单。

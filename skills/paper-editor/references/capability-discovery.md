@@ -32,7 +32,9 @@
 
 Provider 精确调用形状：`describe` 使用 `action/runner/plugin/tool`；之后 `call` 的顶层只传 `action/binding/arguments`，不重复 `runner/plugin/tool`，包括不传这些键的 `null` 值。binding 使用本连接本次实际返回值，`arguments.project_id` 仍须为已核实项目。直接 callable 的签名落后于实时契约时，只按当前 `tool_manifest` 明确允许的正式 fallback 调用，不向旧签名强塞新版参数；Provider 管理动作未开放时的 `TOOL_DENIED` 不代表 Provider 离线。
 
-Host `paper_capabilities`、`paper_build_plan`、`paper_source_sync` 等不能因为名字是 `paper_*` 就假装属于Provider。当前精确归属以 `route` 和工具发现为准；`route.host_only_actions` 列出的动作（如 `paper_build_artifact` 的 `image`/`export`）只能用 Host 直接工具，旧版本未返回该字段时同样按此处理。资源链接读取也受本连接已观察的工件身份约束。工具归属只描述可调用能力；普通展示和视觉审阅使用[默认 Drive 路径](build-version-delivery.md#默认drive交付与附件例外)，即使 Host 提供 image/export 也沿用该选择。工具帮助或 usage 提示列出这些动作时，仅说明能力存在；用户提出附件要求时仍先读取顶层 `chat_file_delivery`，按[文件交付策略](file-delivery-policy.md)处理；能力提示本身不会改变连接设置。
+Host `paper_capabilities`、`paper_build_plan`、`paper_source_sync` 等不能因为名字是 `paper_*` 就假装属于Provider。当前精确归属以 `route` 和工具发现为准；`route.host_only_actions` 列出的动作（如 `paper_build_artifact` 的 `image`/`export`）只能用 Host 直接工具，旧版本未返回该字段时同样按此处理。资源链接读取也受本连接已观察的工件身份约束。工具归属描述实际可调用能力。每次成果交付读取实时 `review_delivery` 和顶层 `chat_file_delivery`，按[统一文件交付策略](file-delivery-policy.md)优先交已核 Drive 审阅副本，Drive 失败时检查当前宿主获准附件或 sandbox 通道。Host/Provider、源文件实际可见性与 connector 文件出口分别核实，沿当前配置与工具批准执行。
+
+论文 PDF 的 Desktop 交付先核 `paper_copy_to_drive_desktop` 的实际能力、项目目录与父文件夹绑定。旧 Chat Schema 缓存时，沿能力说明使用 `paper_publish_to_drive(review_pdf=...)` 的 Desktop 兼容路线。两种入口返回的本地复制回执均继续由 Chat Google Drive 插件核实远端对象；已归档版本也按其原构建和 PDF 身份使用此路线。独立 Publisher 授权检查只随本轮已明确选择的 Publisher 路线执行。具体步骤见[文件交付策略](file-delivery-policy.md#论文-pdf-的默认交付)。
 
 配置变化、重连或换绑后重新发现，旧binding与旧revision不沿用。多个连接引用同一密钥存储不合并项目授权；读写根、构建目标、Zotero DOI/Collection、BibTeX写入、Drive项目目录和单篇导入分别以当前项目准入为准。
 
@@ -43,3 +45,20 @@ Host `paper_capabilities`、`paper_build_plan`、`paper_source_sync` 等不能�
 正文写入前实际读取，使用最新numeric `read_revision`精确编辑并读回。构建前取得当前 `paper_build_plan` 的主稿SHA、依赖清单和预期输入快照；图件源只在已授权候选区执行。只读规划、写入、图件生成、TeX构建、版本保存和云端发布是独立动作，不由一次能力查询自动触发。
 
 先查询已有任务和版本，避免重复构建/发布。客户端超时先按原任务ID和稳定request_id对账；支持恢复时按真实Schema关联原失败任务，保留旧终态/日志。未配置或无权限的能力报告明确缺口。正文/数据身份、构建完成、工件字节、云端身份、页面已审和作者接受分别留证。
+
+
+## PowerPoint 原生渲染与视觉校准
+
+科研框架图默认按[原生视觉校准](powerpoint-visual-calibration.md)接续现有可编辑 PPTX。先核 `paper_pptx_edit` 的 `windows_render` 动作，随后用真实 Windows PowerPoint 的打开、原生保存与选页导出回执证明执行。通过现有 `program.render` 请求高清 PNG、PDF 和参照图比较；配置状态与 COM 实际状态分别记录。配对输入的 PPTX 与参照图均进入 `input_paths`，使用实际 SHA。查看叠加和 ROI 后，将构建文件复制至新候选，再按稳定对象 ID 局部修改。
+
+## 公共图件生产与缓存兼容
+
+图件任务额外核查隔离 Python/SVG/TikZ 构建、原生 PPTX 创建/检查/编辑、数学富文本、Windows 原生渲染、视觉比较、工件 inspect/import/export、候选回收和 LaTeX 集成。使用实时返回的工具名、engine、操作字段、授权根、文件类型和失败码。项目连接连接共同遵循同一公共契约，具体项目配置决定实际状态。
+
+`paper_figure_build` 的来源、冻结输入和输出清单由实际计划绑定。Python 依赖来自受控可复现环境；依赖缺失读取原构建日志后修复获准依赖集合。原生 PPTX 沿 `paper_pptx_edit` 和 `paper_pptx_inspect` 执行。数学编辑只有能力明确提供的 `math_text` 等局部操作可用，区分原生公式与可编辑 DrawingML 数学富文本。
+
+新接口 `paper_artifact_transfer` 提供 inspect/import/export。旧 Chat 工具缓存可使用本次能力声明的 `paper_pptx_edit(action="export", program={"desktop_transfer": {...}})` 兼容入口，执行同一公共传输校验。主 PDF 的 `paper_copy_to_drive_desktop` 与旧 Publisher Desktop URI 继续沿各自已验证契约使用。只在真实 Schema 和能力返回支持时调用，保持原连接、project_id 和权限边界。
+
+原生渲染的配置 available、一次 COM 执行成功、导出身份、视觉接受、云端同步和云端完整字节核验分别记录。同步等待、哈希不符、同名冲突、未授权路径、引擎缺失和构建失败都保留具体状态与修复建议，失败不能返回成功标记。服务重启后先用原 request_id、build_id 和输入 SHA 查回历史任务，避免重复执行或生成同名版本。
+
+图件引擎按实时 Schema 选择 python、svg、tikz 或 pptx。旧客户端没有新 pptx 枚举时，可使用已准入 Python 生成原生 PPTX；两条路线使用同一受控依赖与 OOXML 校验。原生构建返回 not_rendered 或 windows_powerpoint_render_required 时，继续调用真实 Windows PowerPoint，保留两步各自回执。

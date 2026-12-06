@@ -18,7 +18,7 @@ GUIDANCE={
            {'type':'connector','name':'flow','x':70,'y':52,'width':30,'height':0.1,'style':{'line_color':'42658F','arrow':True}},
            {'type':'table','name':'facts','x':15,'y':85,'width':140,'height':30,'header':True,'rows':[['Input','Status'],['Synthetic fixture','Not research data']]}]}]}},
          'edit_example':{'action':'edit','pptx_path':'candidates/system.pptx','commands':[{'op':'position','slide':1,'shape':'sensor','x':20},{'op':'style','slide':1,'shape':'sensor','fill':'DDF4E9','line_width':2}]},
-         'program':'Registered OOXML operations: set, insert, replace, delete, move, text, part_data. Inspect native IDs before edits.',
+         'program':'Validated V6 OOXML operations: set, insert, replace, delete, move, text, part_data. Inspect native IDs before edits.',
          'connectors':'Moving a shape preserves attachment references but does not automatically reroute connector geometry; edit connector coordinates explicitly.',
          'preview':'Configured verified Windows user session exports deck.pdf and slide_01.png; keep deck.pptx editable.',
          'import_drive':{'action':'import_drive','request_id':'figure-pptx-intake-001','drive_source':{'file_id':'exact stored PPTX ID'},'destination':'figures/candidates/new-figure.pptx','dry_run':True},
@@ -29,16 +29,18 @@ GUIDANCE={
  'latex':{'orchestration':'When paper_capabilities lists trusted targets for paper_build_plan (including managed version revisions), follow the plan engine, bibliography_engine, use_latexmk, expected_revision and input_sha256 exactly. Pass expected_input_sha256 when the observed schema supports it. Each target or frozen revision fixes its recipe; callers cannot override it. Legacy recipes retain XeLaTeX + BibTeX and use_latexmk=false. Projects without trusted targets may use an explicitly selected supported engine only if their existing project policy permits submission.',
           'compatibility':'If strict PDF review detects duplicate Group entries after pdfLaTeX imports a PowerPoint PDF, retain the failed output and try a separate XeLaTeX build. Do not disable strict checks or overwrite historical PDFs.'},
  'drive':{'publication':'paper_publish_to_drive(version=<formal archive label>) submits an idempotent asynchronous publication and returns build_id. For managed archives, <working-version>@rev-NNN also checks the exact promoted revision. A bare rev-NNN needs its parent manuscript. An existing working revision without a formal archive returns FORMAL_ARCHIVE_REQUIRED with review_pdf and explicit promote instructions. Poll paper_build_status; accepted/queued/running is not an upload success.',
-          'single_review':'paper_publish_to_drive(review_pdf={build_id,sha256,language,project_folder_id,parent_id,name}) displays the exact primary PDF of one current controlled TeX build, including managed clean revisions and marked reviews. It returns a verified Drive link and review_receipt_id directly. Use that receipt for comments; no new paper version or formal archive is needed. Stale sources, unbound clean-review language or a mismatched PDF are rejected.',
+          'single_review':'On a project with drive_desktop, use paper_copy_to_drive_desktop(build_id,expected_sha256,version,language) for the completed controlled PDF. The receipt verifies the F drive copy. In Google Drive locate the version and file under the returned project folder ID, verify ID, size, SHA-256 and permissions, then show its link. For older tool catalogs use paper_publish_to_drive(review_pdf=...) with both folder IDs set to the Desktop project root. For Publisher review receipts and comments, select transport=publisher explicitly.',
           'verification':'Only completed plus result.upload_complete and verified file metadata establish publication. Full sanitized receipt is a job artifact; no large binary travels through the Tunnel.',
           'failure':'A partial publication is retained. Repeating the same version returns the same task, not a new upload. Do not delete partial files or replace published versions implicitly.',
           'review':'Drive API readback, connected Drive retrieval, actual ChatGPT page display and human acceptance are separate observations.'},
  'delivery':(
-     'For display, render or inspect locally and return a verified project Drive link for each requested file. '
-     'This applies to manuscripts, figures, page previews and editable decks. Reuse a matching receipt or use '
-     'a publication route enabled for that artifact, checking file ID, size, parent and server SHA256 when available. '
-     'If Chat needs the contents, read that exact Drive file with the connected Drive tool. Report only pages actually seen. '
-     'When a link or reader is unavailable, report the missing step and keep the result locally. '
-     'Local file exports, image returns, embedded viewers and chunked attachments require an explicit request '
-     'for that delivery method and follow the host approval flow.')
+     'Follow paper_project_context.review_delivery for all human-facing research outputs. '
+     'Publish the requested review PDF or high-resolution PNG to the verified project Drive folder, '
+     'check the actual uploaded file ID, MIME type, parent, permissions, bytes and available SHA256, '
+     'then return its canonical /view?usp=drivesdk link under Google Drive 在线审阅. '
+     'Keep editable source files as supporting outputs. '
+     'If Drive is unavailable, the upload fails, or the user cannot preview it, '
+     'use a native attachment or explicit local preview only when the current host transport permits it. '
+     'Transport restrictions and platform approval remain enforced by the active host.')
+
 }

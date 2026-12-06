@@ -19,6 +19,10 @@
 - language_scope: en | zh | bilingual
 - brief_status: draft | evidence_ready | writing_ready | review_ready | delivered
 - owner_decision_points:
+- accepted_decisions_record: 项目现有作者决定或批注表路径
+- submission_members: 已确认主稿/补充/Cover Letter/源码及语言范围
+- venue_guidance_url_and_retrieved_at:
+- venue_template_version_or_sha256:
 
 ## 2. 真实材料入口
 
@@ -106,8 +110,8 @@
 
 ### ChatGPT 待完成
 
-- 可选叙事辅助技能及实际使用范围：
-- 可选图件辅助技能及实际使用范围：
+- Nature Writing：
+- Nature Figure：
 - 反防御写作：
 - 章节或图件任务：
 - 需要作者确认的事项：
@@ -143,3 +147,5 @@
 
 写作审阅、实际页面检查和作者接受分别记录。一次轻量修订可直接复用现有批注或候选条目。
 
+
+重点图在现有图件规格中补记参考论文的 DOI/URL、实际图号、已看范围、参考图查看入口、借鉴的视觉特征和本稿样图位置。作者母版另记必须保留的节点、连线、照片及本轮允许变化。详细职责见[作者决定与双端接续](author-decisions-and-handoff.md)。

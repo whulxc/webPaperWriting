@@ -1,32 +1,36 @@
 {
   "schema_version": 1,
   "software_id": "webcodex-paper-studio",
-  "admission_profile": "paper-editor.v4",
-  "admitted_tools": [
-    "paper_project_context",
-    "paper_project_inventory",
-    "paper_read_files"
-  ],
-  "extension_version": "0.8.1",
-  "instance_id": "example-instance",
-  "client_id": "replace-with-runner-id",
-  "project_id": "example-paper",
-  "project_root": "/absolute/example/PaperWriting",
-  "artifact_root": "/absolute/example/paper-artifacts",
-  "state_root": "/absolute/private-state/example-instance",
-  "writable_roots": [],
-  "readonly_roots": [
-    "materials",
-    "manuscript",
-    "sync"
-  ],
+  "admission_profile": "paper-editor.figures.v1",
+  "extension_version": "0.8.2-dev",
+  "instance_id": "REPLACE_INSTANCE_ID",
+  "client_id": "REPLACE_CLIENT_ID",
+  "project_id": "REPLACE_PROJECT_ID",
+  "project_root": "/REPLACE/project-root",
+  "allowed_roots": ["/REPLACE/project-root"],
+  "writable_roots": ["candidates", "notes"],
+  "readonly_roots": ["materials"],
+  "artifact_root": "/REPLACE/artifact-root",
+  "state_root": "/REPLACE/private-state-root",
   "server_url": "http://127.0.0.1:18810",
-  "native_project": "agent:replace-with-runner-id:example-paper",
-  "native_artifact_project": "agent:replace-with-runner-id:example-artifacts",
+  "native_project": "agent:REPLACE_CLIENT_ID:project",
+  "native_artifact_project": "agent:REPLACE_CLIENT_ID:artifacts",
   "credentials": {
-    "reader": "/absolute/private-state/example-instance/reader-token"
+    "reader": "/REPLACE/private-state-root/reader-token",
+    "writer": "/REPLACE/private-state-root/writer-token",
+    "builder": "/REPLACE/private-state-root/builder-token"
   },
-  "provider_id": "research-build",
+  "credential_file_ref": null,
+  "tunnel_id": null,
   "drive_folder_id": null,
-  "chat_file_delivery": "native"
+  "build_profile": "latex-en",
+  "toolchain": {
+    "python_prefix": "/REPLACE/managed-python-prefix",
+    "python_addons": "/REPLACE/approved-scientific-python-addons",
+    "texlive_root": "/REPLACE/texlive-root",
+    "windows_fonts_root": "/mnt/c/Windows/Fonts"
+  },
+  "limits": {"timeout_seconds": 180, "max_output_bytes": 67108864, "max_snapshot_bytes": 33554432, "max_files": 2048},
+  "toolchain_wrapper": "/REPLACE/absolute-codex-toolchain-launcher",
+  "windows_render": false
 }

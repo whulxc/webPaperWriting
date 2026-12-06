@@ -1,10 +1,8 @@
 # Drive 源镜像与版本
 
-本文中的 Drive 路线适用于已配置且选择该渠道的项目。无 Drive 的项目可继续本地工作，并按[文件交付策略](file-delivery-policy.md)使用实际可用且获准的 MCP 文件接收。`drive_links_only` 只在连接明确返回该设置时生效。
-
 规范库root、项目父目录、项目folder ID均从当前契约、连接与实际metadata核验，不把某一项目的ID硬编码为所有项目默认值。保留既有子目录和文件IDs。不把 ChatGPT Drive connector 授权当成本地 Publisher OAuth 授权。
 
-按[双库协作](dual-library.md)区分：首次本地规范候选→Drive正式release，此后Drive正式规范→本地只读镜像；项目正式源PaperWriting→项目库，云端Reviews→本地新候选。规范维护源、已核镜像和论文根不能相互覆盖。ACTIVE索引/manifest选择规范，项目自己的已锁定release不随ACTIVE静默升级；项目目录改显示名称时保留原 folder ID 和版本历史。
+按[双库协作](dual-library.md)区分：首次本地规范候选→Drive正式release，此后Drive正式规范→本地只读镜像；项目正式源PaperWriting→项目库，云端Reviews→本地新候选。规范维护源、已核镜像和论文根不能相互覆盖。ACTIVE索引/manifest选择规范，项目自己的已锁定release不随ACTIVE静默升级；旧 `03_Projects` 显示名称即使原位改为写作项目库，也保留原folder ID和所有项目历史。
 
 ## 项目名称和身份
 
@@ -69,6 +67,6 @@ plan、dry-run和import_review保留各自原行为，不因为同属paper_sourc
 
 本地 Publisher 的 OAuth 与论文项目 ID、构建 ID、Drive File ID 分离。同一账户的已登记论文项目复用同一安全凭据文件引用；新项目沿既有管理入口登记该引用，不复制令牌、不把一个项目的目标目录带入另一项目。各项目的上传目录和写入授权仍独立核验。
 
-发现 `paper_drive_verify` 时，优先用本地 Publisher 直接核 Drive 授权和元数据。每次携带实际 `project_id`；不指定 `file_ids` 时检查当前授权和已配置项目目录，指定时最多20个实际文件/目录ID。允许核验账户可访问的任意ID；只返回元数据、服务端校验和与校验结果，不下载完整文件、不赋予发布或分享权限。需要严格身份校验时按当前Schema传入期望值。发布完成后用回执中的真实File ID复核，不用历史同名文件或appProperties自报哈希替代服务端校验。
+按所选项目的交付路线选择核验入口。Desktop 项目用 Chat Google Drive 插件按文件 ID 核对云端元数据及可获得的校验值；本地复制回执记录原始字节 SHA。已明确选择独立 Publisher 时，使用 `paper_drive_verify` 核其授权和元数据。每次携带实际 `project_id`；不指定 `file_ids` 时检查当前授权和已配置项目目录，指定时最多20个实际文件/目录ID。允许核验账户可访问的任意ID；只返回元数据、服务端校验和与校验结果，不下载完整文件、不赋予发布或分享权限。需要严格身份校验时按当前Schema传入期望值。发布完成后用回执中的真实File ID复核，不用历史同名文件或appProperties自报哈希替代服务端校验。
 
-短期access token由既有Publisher按需自动刷新。Google `invalid_grant`说明需要账户本人重新授权；网络中断或服务暂不可用不能直接判作授权失效，不无依据重试。重新授权沿Google官方Desktop OAuth，并核原账户/客户端/范围、保存到原受保护位置；不复用ChatGPT连接器令牌。Google应用发布状态不能从本地令牌推断；Testing模式常有7天refresh token限制，长期运行须在Google Console核实正式状态，不能承诺永久不失效。无需后台保活、收费API或自动扩大scope。
+以下授权恢复仅用于已明确选择的独立 Publisher。Desktop 路线按桌面客户端与 Chat Drive 连接器实际状态接续。短期access token由既有Publisher按需自动刷新。Google `invalid_grant`说明该 Publisher 授权需要账户本人重新确认；网络中断或服务暂不可用不能直接判作授权失效，不无依据重试。重新授权沿Google官方Desktop OAuth，并核原账户/客户端/范围、保存到原受保护位置；不复用ChatGPT连接器令牌。Google应用发布状态不能从本地令牌推断；Testing模式常有7天refresh token限制，长期运行须在Google Console核实正式状态，不能承诺永久不失效。无需后台保活、收费API或自动扩大scope。

@@ -1,6 +1,7 @@
-"""Isolated TeX worker with bounded process output and build diagnostics.
+"""Isolated TeX worker: IF latex_action environment/log patterns, generalized.
 
-Adapted from the maintainers' earlier TeX and isolated worker adapters.
+Audited sources are retained in maintainer provenance records.
+Source-specific text, assets, counts and absolute production paths are excluded.
 """
 import hashlib
 import json
@@ -360,6 +361,29 @@ def recorder_check(cwd, explicit_inputs):
     return len(records)
 
 
+
+REFERENCE_RERUN = re.compile(
+    r"Citation .*undefined|undefined citations|Reference .*undefined|undefined references|"
+    r"Rerun to get cross-references|Rerun to get outlines right", re.I)
+
+
+def converge_references(engine_command, cwd, name, *, max_extra_passes=5):
+    """Finish bounded reruns after bibliography tools and the base recipe.
+
+    Late float and bibliography page changes can need additional TeX passes.
+    Final warnings remain intact so the public gate rejects missing references.
+    """
+    passes = 0
+    log = WORK / (name + ".log")
+    while passes < max_extra_passes:
+        if not REFERENCE_RERUN.search(log.read_text(errors="replace")):
+            break
+        run(engine_command, cwd)
+        passes += 1
+    return {"extra_tex_passes": passes, "max_extra_tex_passes": max_extra_passes,
+            "converged": not bool(REFERENCE_RERUN.search(log.read_text(errors="replace")))}
+
+
 def main(request):
     profile = request.get("build_profile", "xelatex")
     bibliography=request.get('bibliography_engine','auto')
@@ -438,6 +462,7 @@ def main(request):
     else:
         run(engine_command,cwd)
         run(engine_command,cwd)
+    reference_convergence = converge_references(engine_command, cwd, name)
     verify_compatibility(compatibility)
     verify_bibliography_inputs(WORK,bibliography_inputs)
     backend=bibliography_backend(WORK,name,bibliography)
@@ -454,7 +479,7 @@ def main(request):
     from pypdf import PdfReader
     reader = PdfReader(pdf)
     result = {"status": "completed", "engine": profile, "bibliography_engine":backend,
-              "bibliography_recipe":bibliography,"pdf_path": pdf.name, "pdf_sha256": hashlib.sha256(pdf.read_bytes()).hexdigest(),
+              "bibliography_recipe":bibliography,"reference_convergence":reference_convergence,"pdf_path": pdf.name, "pdf_sha256": hashlib.sha256(pdf.read_bytes()).hexdigest(),
               "pages": len(reader.pages), "pdf_bytes": pdf.stat().st_size, "dependency_preflight": dependencies, "recorder_entries": count,
               "bibliography_input_map":bibliography_inputs,
               "bibliography_metadata_after_tex":[{'path':row['path'],

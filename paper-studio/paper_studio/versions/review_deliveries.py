@@ -73,6 +73,7 @@ def lookup(cfg, version, revision):
                           (version, revision)).fetchall()
     result['items_truncated'] = len(rows) > 32
     from paper_studio.drive.target_display import review_build_source
+    from paper_studio.drive.preview_link import file_url
     for row in rows[:32]:
         receipt_id = row['receipt_id']
         try:
@@ -88,7 +89,8 @@ def lookup(cfg, version, revision):
             item = {'status': 'verified_local_receipt', 'review_receipt_id': receipt_id,
                     'language': pdf['language'], 'build_id': pdf['build_id'], 'file_id': pdf['file_id'],
                     'name': pdf['name'], 'sha256': pdf['pdf_sha256'], 'bytes': pdf['bytes'], 'pages': pdf['pages'],
-                    'url': 'https://drive.google.com/file/d/' + pdf['file_id'] + '/view',
+                    'url': file_url(pdf['file_id']),
+                    'label': {'zh': '中文审阅版 PDF', 'en': '英文审阅版 PDF'}.get(pdf['language'], '审阅版 PDF'),
                     'last_remote_verified_at': receipt.get('verified_at'), 'remote_revalidated': False}
             try:
                 review_build_source(cfg, pdf['build_id'], pdf['language'], current=True)

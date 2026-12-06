@@ -1,21 +1,26 @@
 """Stable paper_* MCP facade over native WebCodex v0.4.6.
 
-Derived from prior project-scoped role routing and artifact transport. Native FS,
+Derived from the audited IF/V6 role routing and artifact transport. Native FS,
 project registrations and plugin bindings remain the authoritative backends.
 """
 from __future__ import annotations
 import argparse,base64,json,sys,hashlib,time
 import re
+from contextlib import contextmanager
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from management.native_client import NativeClient,NativeError
 from paper_studio import __version__
-from paper_studio.capabilities import require_admitted, require_edit_kind, describe_capabilities, guard_release_route
+from paper_studio.capabilities import (DESKTOP_TOOL, desktop_version_request, require_admitted, require_edit_kind,
+                                       describe_capabilities, guard_release_route, review_transport)
 from paper_studio.security.policy import *
 from paper_studio.contracts import TOOLS,BY_NAME,validate
 from paper_studio.gateway.protocol import LEGACY_VERSIONS,SUPPORTED_VERSIONS,SERVER_INFO,ProtocolError,serve
-from paper_studio.gateway import delivery_policy
+from paper_studio.gateway import delivery_policy, codex_sessions
+
+from paper_studio.research import interface as research
+
 
 class Gateway:
     def __init__(self,config_path):self.config_path=config_path;self.resources={};self.generation=None
@@ -41,6 +46,9 @@ class Gateway:
             value=json.loads(value['paper_studio_payload_json'])
         return value
     def plugin(self,cfg,name,args):
+        from paper_studio.binding.lifecycle import validate as validate_binding
+        if validate_binding(cfg) is not None:
+            args={**args,'expected_config_revision':cfg['_config_revision']}
         client=self.client(cfg,'builder')
         stage = 'describe'
         started = time.monotonic()
@@ -87,20 +95,67 @@ class Gateway:
         if len(matches) == 1 and matches[0].get('status') == 'failed':
             result.update(status='failed', errorCode=matches[0].get('errorCode') or result['errorCode'])
         return result
+    @contextmanager
+    def _routing_config(self, initial=None):
+        """Use a freshly loaded configuration protected by its own routing lock."""
+        if initial is None:
+            initial = self.cfg()
+        with locked(initial, 'routing'):
+            current = self.cfg()
+            if (current['state_root'] != initial['state_root'] or
+                    current.get('_config_revision') != initial.get('_config_revision')):
+                fail('CONFIG_CHANGED', 'The project binding changed; refresh the project context')
+            yield current
+
     def call(self,name,args):
-        initial=self.cfg()
         # Same lock and order as manager switch: hold through native completion,
         # including reads, so fixed native aliases cannot change underneath us.
-        with locked(initial,'routing'):
-            cfg=self.cfg()
+        with self._routing_config() as cfg:
             if (Path(cfg['state_root'])/'routing-unavailable.json').exists():
                 fail('BINDING_UNAVAILABLE','Project binding recovery is incomplete; local management action required')
-            return delivery_policy.filter_response(cfg,self._call_locked(cfg,name,args))
+            value = self._call_locked(cfg,name,args)
+            if name == 'paper_project_context' and isinstance(value, dict):
+                selected = select_project(cfg, args['project_id'])
+                from paper_studio.writing_route import describe as writing_workflow
+                value = {**value, 'writing_workflow': writing_workflow(selected)}
+                if selected.get('codex_sessions'):
+                    value = {**value, 'codex_sessions': codex_sessions.describe(selected)}
+                if selected.get('server_read'):
+                    from paper_studio.research.server_surface import discovery
+                    value = {**value, 'server_read': discovery(selected)}
+            if name != 'paper_runtime_status':
+                return delivery_policy.filter_response(cfg,value)
+        # A host metadata refresh may take a few seconds. Keep the routing lock
+        # available to real project work and discard observations after a rebind.
+        from paper_studio.codex_sessions.catalog import for_instance
+        catalog = for_instance(cfg, value)
+        with self._routing_config(cfg) as current:
+            if (Path(current['state_root']) / 'routing-unavailable.json').exists():
+                fail('CONFIG_CHANGED', 'The project binding changed during catalog discovery; read runtime status again')
+            return delivery_policy.filter_response(current, {**value, 'codex_tool_catalog': catalog})
     def _call_locked(self,cfg,name,args):
         if name not in BY_NAME:fail('TOOL_DENIED','Tool is not in the Paper Studio whitelist')
         validate(args,BY_NAME[name]['inputSchema'])
+        if name in research.TOOL_NAMES:
+            research.validate_request(name, args)
         delivery_policy.guard_call(cfg,name,args)
+        from paper_studio.binding.lifecycle import guard_request
+        guard_request(cfg,name,args)
         if name=='paper_runtime_status':
+            from paper_studio.binding.lifecycle import describe_binding
+            binding=describe_binding(cfg)
+            if binding.get('state')=='unbound':
+                return {'software_id':'webcodex-paper-studio','gateway_version':__version__,
+                        'instance_id':cfg['instance_id'],'client_id':cfg['client_id'],
+                        'config_revision':cfg['_config_revision'],'binding':binding,
+                        'authorized_projects':[],'web_acceptance':'not_verified_by_local_status'}
+            if cfg.get('admission_profile') == research.PROFILE:
+                return {'software_id': 'webcodex-paper-studio', 'gateway_version': __version__,
+                        'instance_id': cfg['instance_id'], 'client_id': cfg['client_id'],
+                        'config_revision': cfg['_config_revision'], 'binding': binding,
+                        'authorized_project': {'project_id': cfg['project_id'], 'root': cfg['research_project']['root']},
+                        'authorized_projects': [{'project_id': cfg['project_id']}],
+                        'runtime': 'local_research_gateway', 'web_acceptance': 'not_verified_by_local_status'}
             native=self.unwrap(self.client(cfg,'reader').call('runtime_status',{'client_id':cfg['client_id'],'compact':False}))
             available=self.provider_status(cfg)
             from paper_studio.drive.sync_tasks import active_tasks
@@ -108,25 +163,65 @@ class Gateway:
             for selected in [cfg,*cfg.get('_projects',[])]:
                 try:summaries.append({'project_id':selected['project_id'],'tasks':active_tasks(selected)})
                 except StudioError as error:summaries.append({'project_id':selected['project_id'],'status':'unknown','error':{'code':error.code,'message':'Local source sync task state requires maintenance'}})
-            return {'software_id':'webcodex-paper-studio','extension_version':cfg['extension_version'],'gateway_version':__version__,'instance_id':cfg['instance_id'],'client_id':cfg['client_id'],'chat_file_delivery':cfg.get('chat_file_delivery','native'),'authorized_project':project_description(cfg),'authorized_projects':[project_description(c) for c in [cfg,*cfg.get('_projects',[])]],'native':native,'provider':available,'source_sync_tasks':summaries,'config_revision':cfg['_config_revision'],'web_acceptance':'not_verified_by_local_status'}
+            return {'software_id':'webcodex-paper-studio','extension_version':cfg['extension_version'],'gateway_version':__version__,'instance_id':cfg['instance_id'],'client_id':cfg['client_id'],'chat_file_delivery':cfg.get('chat_file_delivery','native'),'authorized_project':project_description(cfg),'authorized_projects':[project_description(c) for c in [cfg,*cfg.get('_projects',[])]],'native':native,'provider':available,'source_sync_tasks':summaries,'config_revision':cfg['_config_revision'],'binding':describe_binding(cfg),'web_acceptance':'not_verified_by_local_status'}
         if name=='paper_pdf_preview':
+            if cfg.get('admission_profile') == research.PROFILE:
+                require_admitted(cfg, name)
             from paper_studio.gateway.preview import describe_current
-            return describe_current(cfg)
+            if args.get('project_id') is not None:
+                cfg=select_project(cfg,args['project_id'])
+            if cfg.get('_project_tool_ceiling') is True:
+                require_admitted(cfg, name)
+            return describe_current(cfg,args)
         cfg=select_project(cfg,args['project_id'])
         require_admitted(cfg,name)
         guard_release_route(cfg,name,args)
+        if name == 'paper_codex_send' and not args.get('expected_config_revision'):
+            fail('BINDING_REVISION_REQUIRED', 'Read the current project identity before sending a Codex message')
         if 'expected_config_revision' in args:
             args = dict(args)
             if args.pop('expected_config_revision') != cfg['_config_revision']:
                 fail('CONFIG_CHANGED','The selected project binding changed; refresh project context')
         if name=='paper_capabilities':return describe_capabilities(cfg)
+        if name in codex_sessions.NAMES:
+            return codex_sessions.dispatch(cfg, name, args)
+        if name in research.TOOL_NAMES:
+            return research.dispatch(cfg, name, args)
+        if name == 'paper_artifact_transfer' or (name == 'paper_pptx_edit' and
+                isinstance(args.get('program'), dict) and 'desktop_transfer' in args['program']):
+            from paper_studio.gateway.figure_transfer import transfer
+            return transfer(cfg, name, args)
+        if name == DESKTOP_TOOL:
+            from paper_studio.drive.desktop_delivery import deliver_review
+            return deliver_review(cfg, build_id=args['build_id'], expected_sha256=args['expected_sha256'],
+                                  version=args['version'], language=args['language'])
+        if name == 'paper_publish_to_drive' and 'version' in args:
+            selection = desktop_version_request(args)
+            if selection:
+                from paper_studio.drive.desktop_delivery import deliver_review
+                return deliver_review(cfg, **selection)
         if name=='paper_publish_to_drive' and 'review_pdf' in args:
+            if review_transport(cfg, args) == 'drive_desktop':
+                from paper_studio.drive.desktop_delivery import deliver_review
+                review = args['review_pdf']
+                folder_id = cfg['drive_desktop']['project_folder_id']
+                if review['project_folder_id'] != folder_id or review['parent_id'] != folder_id:
+                    fail('DRIVE_FOLDER_DENIED', 'Select the bound Drive Desktop project folder for both folder IDs',
+                         project_folder_id=folder_id)
+                version = review['build_id']
+                if 'name' in review:
+                    if not review['name'].lower().endswith('.pdf'):
+                        fail('INVALID_ARGUMENT', 'A desktop review name must be a version label with a .pdf suffix')
+                    version = review['name'][:-4]
+                return deliver_review(cfg, build_id=review['build_id'], expected_sha256=review['sha256'],
+                                      version=version, language=review['language'], current=True)
             from management.paper_review_display import show_review_build
             return show_review_build(cfg,args['review_pdf'])
         if name=='paper_project_context':
             if cfg.get('target_index', {}).get('enabled') and 'view' not in args:
                 from paper_studio.gateway.target_lookup import entrypoints
-                return entrypoints(cfg)
+                from paper_studio.drive.review_standard import describe as review_delivery
+                return {**entrypoints(cfg), 'review_delivery': review_delivery(cfg)}
             if not cfg.get('target_index', {}).get('enabled'):
                 args = {k:v for k,v in args.items() if k!='view'}
         if name in {'paper_index_get', 'paper_index_revise'}:
@@ -148,7 +243,10 @@ class Gateway:
             return result
         if cfg.get('legacy_provider_only') and name in {'paper_project_context','paper_project_inventory'}:
             from paper_studio.evidence.index import context,inventory
-            return context(cfg) if name=='paper_project_context' else inventory(cfg,**{k:v for k,v in args.items() if k!='project_id'})
+            if name == 'paper_project_context':
+                from paper_studio.drive.review_standard import describe as review_delivery
+                return {**context(cfg), 'review_delivery': review_delivery(cfg)}
+            return inventory(cfg, **{k:v for k,v in args.items() if k!='project_id'})
         if name=='paper_build_plan':
             from paper_studio.execution import build_plan
             return build_plan(cfg,args['tex_path'])
@@ -243,6 +341,12 @@ class Gateway:
                 from paper_studio.versions.build_records import dispatch
                 return dispatch(cfg,{**args,'action':'submit','workdir':roots[0]},lambda request:self.plugin(cfg,'paper_tex_build_submit',request))
         if name=='paper_read_files':
+            from paper_studio.gateway import research_read_compat
+            if research_read_compat.applies(cfg):
+                return research_read_compat.read_batch(cfg, args)
+            from paper_studio.research import server_surface
+            if any(server_surface.is_locator(item['path']) for item in args['items']):
+                return server_surface.read_batch(cfg, args, lambda rest: self._call_locked(cfg, name, rest))
             from paper_studio.gateway import history_lookup
             if any(item['path'].startswith(history_lookup.PREFIX) for item in args['items']):
                 return history_lookup.read_locator(cfg,args)
@@ -317,10 +421,16 @@ class Gateway:
             raw.setdefault('structuredContent',{})['paper_studio_delivery']={**meta,'resource_link_returned':any(x.get('type')=='resource_link' for x in raw.get('content',[])),'chatgpt_bytes_received':False,'user_opened':False}
             return {'_mcp_result':raw}
         result = self.plugin(cfg, name, args)
+        if name == 'paper_project_context' and isinstance(result, dict):
+            from paper_studio.drive.review_standard import describe as review_delivery
+            result = {**result, 'review_delivery': review_delivery(cfg)}
         if name == 'paper_project_context' and isinstance(result, dict) and 'continuation' not in result:
             # The Native provider can still be on the previous release.
             from paper_studio.research_state import continuation_summary
             result = {**result, 'continuation': continuation_summary(cfg)}
+        if name == 'paper_project_context' and isinstance(result, dict) and 'project_literature' not in result:
+            from paper_studio.references.library_context import attach as attach_literature
+            result = attach_literature(cfg, result)
         return result
     def filter_response(self,value):
         return delivery_policy.filter_response(self.cfg(),value)
@@ -333,28 +443,34 @@ class Gateway:
         method=message.get('method');params=message.get('params',{})
         if not isinstance(params,dict):fail('INVALID_REQUEST','Object params required')
         if method=='initialize':
-            self.cfg()
+            cfg=self.cfg()
             version=params.get('protocolVersion')
-            return {'protocolVersion':version if version in LEGACY_VERSIONS else LEGACY_VERSIONS[0],'capabilities':{'tools':{'listChanged':False},'resources':{}},'serverInfo':SERVER_INFO,'instructions':'Use paper_runtime_status authorized_projects to discover registered project_id values; specify project_id on every project request. Read exact local files, cite hashes, keep fixtures separate from research facts. Candidate edits require native read_revision. Builds are asynchronous. ResourceLink, complete bytes received, and visual review are separate states. Never infer production or other-project access.'}
+            from paper_studio.writing_route import SERVER_WRITING_INSTRUCTIONS
+            return {'protocolVersion':version if version in LEGACY_VERSIONS else LEGACY_VERSIONS[0],'capabilities':{'tools':{'listChanged':False},'resources':{}},'serverInfo':SERVER_INFO,'instructions':SERVER_WRITING_INSTRUCTIONS + ' Use paper_runtime_status authorized_projects to discover registered project_id values; specify project_id on every project request. Read exact local files, cite hashes, keep fixtures separate from research facts. Candidate edits require native read_revision. Builds are asynchronous. ResourceLink, complete bytes received, and visual review are separate states. Never infer production or other-project access. For human review follow paper_project_context.review_delivery: publish PDFs and high-resolution PNGs to the verified project Drive folder, then return canonical file preview links. Native exports and embedded viewers are fallback tools subject to this connection policy. For live server evidence, inspect the selected project capability server_read, then read its @server locators with paper_read_files. For an author explicitly asking their project Codex to check a question or an already authorized scoped engineering/experiment task, discover the registered primary with paper_codex_threads, send once and use paper_codex_reply with the same request_id until the actual answer. For older Chat tool lists, call paper_runtime_status and rediscover the same app.' + (' For research analysis read paper_capabilities, then use research_list/read and research_analyze for data kept on the local host.' if cfg.get('research_project') else '')}
         if method=='server/discover':
             self.cfg()
             return {'supportedVersions':list(SUPPORTED_VERSIONS),'capabilities':{'tools':{},'resources':{}}}
         if method in ['ping','notifications/initialized']:return {}
         if method=='tools/list':
             from paper_studio.gateway.preview import present_tool
-            from paper_studio.capabilities import INDEX_TOOLS, visible_index_tools
+            from paper_studio.capabilities import visible_tools
             cfg=self.cfg()
-            active = set().union(*(visible_index_tools(p) for p in [cfg, *cfg.get('_projects', [])]))
-            return {'tools':[present_tool(tool,cfg) for tool in TOOLS if tool['name'] not in INDEX_TOOLS or tool['name'] in active]}
+            active = set().union(*(visible_tools(p) for p in [cfg, *cfg.get('_projects', [])]))
+            return {'tools':[present_tool(tool,cfg) for tool in TOOLS if tool['name'] in active]}
         if method=='resources/list':
             from paper_studio.gateway.download import ui_resources
             from paper_studio.gateway.preview import ui_resources as preview_resources
-            cfg=self.cfg();return {'resources':ui_resources(cfg)+preview_resources(cfg)}
+            cfg=self.cfg()
+            if cfg.get('admission_profile') == research.PROFILE:
+                return {'resources': []}
+            return {'resources':ui_resources(cfg)+preview_resources(cfg)}
         if method=='resources/templates/list':self.cfg();return {'resourceTemplates':[]}
         if method=='resources/read':
-            cfg=self.cfg()
-            with locked(cfg,'routing'):
-                cfg=self.cfg();uri=params.get('uri')
+            with self._routing_config() as cfg:
+                delivery_policy.guard_request(cfg, message)
+                uri = params.get('uri')
+                if cfg.get('admission_profile') == research.PROFILE:
+                    fail('RESOURCE_DENIED', 'Use the scoped research tools to read this project')
                 if (Path(cfg['state_root'])/'routing-unavailable.json').exists():fail('BINDING_UNAVAILABLE','Project binding recovery is incomplete')
                 from paper_studio.gateway.download import is_ui_uri, read_ui
                 if is_ui_uri(uri):
@@ -362,7 +478,7 @@ class Gateway:
                 from paper_studio.gateway.preview import UI_URI as PREVIEW_URI, read_ui as preview_ui
                 if uri==PREVIEW_URI:
                     return preview_ui(cfg)
-                if uri not in self.resources:fail('RESOURCE_DENIED','Only an artifact URI issued by this connection/current binding may be read')
+                if uri not in self.resources:fail('RESOURCE_NOT_FOUND','The resource is not registered with this connection/current binding')
                 expected=self.resources[uri]
                 if expected.get('kind')=='review':
                     from paper_studio.gateway.review_resource import read
@@ -377,6 +493,8 @@ class Gateway:
         if method=='tools/call':
             if params.get('name') not in BY_NAME:raise ProtocolError(-32602,'Unknown tool')
             value=self.call(params.get('name'),params.get('arguments',{}))
+            if params.get('name') in research.TOOL_NAMES:
+                return research.response(value)
             if isinstance(value,dict) and '_mcp_result' in value:return value['_mcp_result']
             return {'content':[{'type':'text','text':json.dumps(value,ensure_ascii=False,separators=(',',':')) if len(encoded(value))<120000 else 'Complete bounded result in structuredContent.'}],'structuredContent':value,'isError':False}
         raise ProtocolError(-32601,'Unsupported MCP method')

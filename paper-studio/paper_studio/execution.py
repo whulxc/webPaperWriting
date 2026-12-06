@@ -27,16 +27,22 @@ def target_recipe(target):
 def validate_policy(cfg):
     value=cfg['execution_policy']
     required={'tex_targets','figure_root','figure_map','expected_figures','expected_tables','render_tex_previews'}
-    if not isinstance(value,dict) or set(value)-{'allow_text_reviews','text_review_targets','retired_version_labels'}!=required:fail('CONFIG_INVALID','Exact execution policy fields required')
+    if not isinstance(value,dict) or set(value)-{'allow_text_reviews','text_review_targets','retired_version_labels','tex_target_limit'}!=required:fail('CONFIG_INVALID','Exact execution policy fields required')
     retired=value.get('retired_version_labels',[])
     if (not isinstance(retired,list) or any(not isinstance(label,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',label) for label in retired)
             or len(retired)!=len(set(retired))):
         fail('CONFIG_INVALID','Retired versions require unique valid version labels')
     if 'allow_text_reviews' in value and type(value['allow_text_reviews']) is not bool:
         fail('CONFIG_INVALID','Text review entrypoints require an explicit boolean policy')
+    target_limit=value.get('tex_target_limit')
+    if 'tex_target_limit' in value and (type(target_limit) is not int or not 1<=target_limit<=256):
+        fail('CONFIG_INVALID','tex_target_limit must be an integer from 1 to 256')
     targets=value['tex_targets']
     minimum = 0 if cfg.get('chapter_workflow') else 1
-    if not isinstance(targets,dict) or not minimum<=len(targets)<=8:fail('CONFIG_INVALID','Registered TeX targets or an explicit chapter workflow are required')
+    if not isinstance(targets,dict) or len(targets)<minimum:fail('CONFIG_INVALID','Registered TeX targets or an explicit chapter workflow are required')
+    if target_limit is not None and len(targets)>target_limit:
+        fail('CONFIG_INVALID','Registered TeX target count exceeds configured tex_target_limit',
+             target_count=len(targets),tex_target_limit=target_limit)
     seen=set()
     for name,target in targets.items():
         if (not re.fullmatch('[A-Za-z0-9_-]{1,64}',name) or not isinstance(target,dict)
@@ -147,6 +153,10 @@ def target_for(cfg,tex_path):
         target = trusted_target(cfg, tex_path)
         if target is not None:
             return target
+    from paper_studio.latex.candidate import trusted_target
+    target = trusted_target(cfg, tex_path)
+    if target is not None:
+        return target
     fail('BUILD_TARGET_DENIED','Only the explicitly registered current manuscript may be compiled')
 
 
@@ -169,6 +179,9 @@ def build_plan(cfg,tex_path):
     main_sha=sha(raw)
     main=next((item for item in plan['files'] if item['path']==tex_path),None)
     if main is None or main['sha256']!=main_sha:fail('REVISION_CONFLICT','Main source changed during dependency planning')
+    candidate = target.get('_candidate_binding')
+    if candidate and main_sha != candidate['source_sha256']:
+        fail('REVISION_CONFLICT', 'Candidate source changed during dependency planning')
     # Registered counts are a historical comparison point. Current reachable
     # TeX is the structure authority for this build, including split sections.
     policy=cfg['execution_policy']
@@ -177,6 +190,10 @@ def build_plan(cfg,tex_path):
     structure=manuscript_structure(cfg['project_root'],tex_path,plan,expected)
     counts=structure['counts']
     inputs={row['path']:row for row in plan['files']}
+    if candidate:
+        from paper_studio.latex.candidate import declaration_input
+        declaration = declaration_input(cfg, candidate)
+        inputs[declaration['path']] = declaration
     material=target.get('material_binding')
     if material:
         for relative,digest in material_provenance(cfg,material).items():
@@ -210,6 +227,7 @@ def build_plan(cfg,tex_path):
             **({'material_binding':dict(material)} if material else {}),
             **({'_review_binding':dict(target['_review_binding'])} if '_review_binding' in target else {}),
             **({'_text_review':dict(target['_text_review']),'review_only':True} if '_text_review' in target else {}),
+            **({'candidate':dict(candidate)} if candidate else {}),
             'build_executed':False,'visual_review':'not_performed'}
 
 
@@ -224,6 +242,8 @@ def prepare_request(cfg,kind,request):
             fail('BUILD_PROFILE_DENIED','Trusted current targets require the configured fixed TeX recipe',
                  engine=plan['engine'],bibliography_engine=plan['bibliography_engine'],use_latexmk=plan['use_latexmk'])
         if value['expected_revision']!=plan['expected_revision']:fail('REVISION_CONFLICT','Current main source differs from requested SHA256')
+        if plan.get('candidate') and value.get('expected_input_sha256') is None:
+            fail('REVISION_REQUIRED', 'Dynamic candidates require expected_input_sha256 from the current build plan')
         if value.get('expected_input_sha256') is not None and value['expected_input_sha256']!=plan['input_sha256']:
             fail('REVISION_CONFLICT','Current dependency inputs differ from the requested SHA256')
         if value.get('input_paths') is not None and set(value['input_paths'])!=set(plan['input_paths']):
@@ -243,6 +263,8 @@ def prepare_request(cfg,kind,request):
         if '_review_binding' in plan:value['_review_binding']=plan['_review_binding']
         value.pop('_text_review',None)
         if '_text_review' in plan:value['_text_review']=plan['_text_review']
+        value.pop('_candidate_binding',None)
+        if 'candidate' in plan:value['_candidate_binding']=plan['candidate']
     elif kind in {'figure','pptx'}:
         path=value.get('source_path') if kind=='figure' else value.get('pptx_path')
         if kind=='pptx' and value.get('action')=='create':

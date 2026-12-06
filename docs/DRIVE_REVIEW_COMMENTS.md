@@ -31,7 +31,7 @@
 本机等价入口：
 
 ```bash
-paper-review-comments --config <当前私有配置.json> --project-id <项目ID> --version <已发布版本> --action collect --request-id review-round-001 --apply --authorized
+PYTHONPATH=paper-studio codex-toolchain run python --host wsl -- -B -m management.paper_review_comments --config <当前私有配置.json> --project-id <项目ID> --version <已发布版本> --action collect --request-id review-round-001 --apply --authorized
 ```
 
 ## 两种批注分别处理

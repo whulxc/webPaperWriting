@@ -19,6 +19,8 @@ import stat
 import subprocess
 import tempfile
 
+from paper_studio.writing_route import CHAT_WRITING_GUIDANCE
+
 CONTRACT = 'paper-editor.project.v1'
 MANIFEST_SCHEMA = 'paper-editor.sync-manifest.v1'
 SKIP_DIRS = {'.git', '.hg', '.svn', '.ssh', '.config', '.venv', 'venv', '__pycache__',
@@ -470,6 +472,18 @@ def initialize(project_root, project_id, paper_root=None, project_name=None, man
         fail('BOOTSTRAP_NAME_INVALID', 'Use a bounded printable project name')
     if target_venue is not None and (not isinstance(target_venue,str) or not 1<=len(target_venue)<=300 or any(ord(c)<32 for c in target_venue)):
         fail('BOOTSTRAP_VENUE_INVALID','Use a bounded printable target venue')
+    from paper_studio.drive.review_standard import describe as review_delivery
+    review_guidance = review_delivery()['agent_guidance']
+    codex_guidance = ('在本工程的 Chat 说“让本工程的 Codex 帮我查一下”即可转交当前问题。'
+                      '用 paper_project_context 核对工程，再用 paper_codex_threads 读取已登记的 primary.thread_id。'
+                      '将具体问题发给该主会话一次，用同一 request_id 调用 paper_codex_reply，'
+                      '把该轮完成后的答复原文带回当前 Chat。旧工具目录先调用 paper_runtime_status()，'
+                      '从原工程连接重新发现工具并接续同一请求。')
+    plan_guidance = ('用户要求科研计划时，沿 paper-editor 的 `references/detailed-plan-template.md` '
+                     '和 `references/longchain-drive-handoff.md` 组织详细版本化协议。'
+                     '逐阶段和总计提供墙钟耗时、GPU·h、CPU、RAM、存储估算及依据。'
+                     '交付同内容的 Drive PDF 审阅副本、已核真实链接和可直接给 Codex 的简短执行提示。'
+                     'Codex 在既有授权范围内连续执行，无需逐阶段等待用户审核；仅要求计划时只交付计划，不启动作业。')
     registry = _registry(tunnel_registry, project_id)
     from .zotero_index import prepare, enrich
     zotero_reader = prepare(gateway_config, project_id, paper) if gateway_config is not None else None
@@ -488,7 +502,8 @@ def initialize(project_root, project_id, paper_root=None, project_name=None, man
         excluded = {paper, root / '.paper-editor-bootstrap.lock'}
         records, gaps = _inventory(root, 'original_project', excluded=excluded, selections=sources,
                                   max_files=max_files, max_hash_bytes=max_hash_bytes)
-        generated = {'PROJECT.yaml', 'HANDOFF.md', 'PROJECT_STATE.json', 'materials/evidence_registry.csv',
+        generated = {'PROJECT.yaml', 'HANDOFF.md', 'AGENTS.md', 'CHAT_POLISH_PROMPT.md',
+                     'PROJECT_STATE.json', 'materials/evidence_registry.csv',
                      logical['reference_index'], '.paper-editor-bootstrap.lock'}
         generated.update(managed)
         paper_excluded = {paper / rel for rel in generated} | {paper / 'sync', paper / 'builds', paper / logical['builds'], paper / work / 'builds'}
@@ -562,18 +577,41 @@ def initialize(project_root, project_id, paper_root=None, project_name=None, man
                  'issues': ['Material inventory is not scientific acceptance', 'Service identity and write scopes require actual registration'],
                  'deliverables': [], 'last_acceptance': None}
         write('PROJECT_STATE.json', encoded(state), human=True)
+        write('AGENTS.md', (f'# Chat 写稿与审阅交付\n\n{CHAT_WRITING_GUIDANCE}\n\n{review_guidance}'
+                            f'\n\n## 请本工程的 Codex 核查\n\n{codex_guidance}'
+                            f'\n\n## 详细科研计划\n\n{plan_guidance}\n').encode('utf-8'), human=True)
         handoff = ('# Paper Editor 项目交接\n\n'
                    f'- project_id: `{project_id}`\n- original_project_root: `{root}`\n'
                    f'- paper_writing_root: `{paper}`\n- 当前编辑路径: `{work}`\n\n'
+                   f'{CHAT_WRITING_GUIDANCE}\n\n{review_guidance}\n\n{codex_guidance}\n\n{plan_guidance}\n\n'
                    '真实来源、SHA256、Git 状态和缺口见 `sync/manifest.json` 的 `bootstrap` 字段；'
                    f'书目索引见 `{logical["reference_index"]}`，材料索引见 `materials/evidence_registry.csv`。\n\n'
+                   '科研问题涉及已有方法、实验设计或引用时，读取本项目当前文献知识库。'
+                   'Chat 从 paper_project_context 返回的 project_literature 进入；Codex 从本工程已绑定的文献入口查找。'
+                   '按当前版本的知识卡给出论文与原页，并标明适用条件。首次建库或需要新资料时，由本项目 Codex 整理更新。\n\n'
                    '后续实验以材料版本增量交接：先读 `sync/handoff-index.json`（存在时）及其 latest 指向的'
                    '`materials/handoffs/<change_id>/HANDOFF.md`，再按受影响主张、图件和章节接续；不要覆盖人工状态。\n\n'
+                   '用户制定、归档或接管跨阶段科研方案时，默认采用长链 Drive 协作，优先沿用本工程已登记目录。'
+                   '缺少目录时，由 Codex 根据作者提供的信息补齐实际入口。'
+                   '核对实际目录和项目身份后，读取该目录的 `CURRENT.json`、'
+                   '`HANDOFF.md` 和当前版本的完整执行协议，核对原始 UTF-8 字节的协议 SHA-256。'
+                   '将作者提供的真实目录入口登记在本项目交接中，尚未提供目录时保留待配置状态。'
+                   '活动 Codex 在已授权范围内连续执行，在协议指定的关键阶段联系已确认的 Chat 审查。'
+                   '根据实际作业和审查收据更新阶段结果与交接，上传并读回后再刷新 Drive 当前索引。'
+                   '方案变更另存版本，保留历史协议。会话中提供核心结论、关键取舍、下一步和已核 Drive 入口。\n\n'
                    '本次只验证文件清单与哈希。代码、结果候选文件、fixture 标签均不构成已验证科研结论；'
-                   '每条结论仍须人工核对原始来源、统计口径及冻结协议。大文件只引用，未复制任何原材料。\n\n'
+                   'Codex 执行时自行核对原始来源、统计口径及冻结协议并留证。写入正式稿的结论保留原有人工核对要求。大文件只引用，未复制任何原材料。\n\n'
                    'Tunnel、Runner、Drive、Zotero 未注册或授权，不据此声称权限已经生效。'
                    '写作前用实际 MCP 返回核对项目身份。不得覆盖历史 builds 或派生新论文版本。\n')
         write('HANDOFF.md', handoff.encode('utf-8'), human=True)
+        prompt = (f'启用 web论文写作，先用当前连接的 paper_project_context 核对项目 {project_id}。'
+                  f'读取本项目 HANDOFF.md、当前稿件和材料交接。{CHAT_WRITING_GUIDANCE}'
+                  '按当次 review_delivery 处理所有供人工审阅的成果。'
+                  '论文、方案、报告和演示稿交付 PDF，图件交付高清 PNG，先核实际 Drive 文件再返回在线审阅链接。'
+                  '当前无法使用 Drive 审阅时，按宿主权限使用原生附件或备用预览。'
+                  '我说“让本工程的 Codex 帮我查一下”时，把当前问题交给本工程已登记的主会话，将该轮回复带回这里。'
+                  f'{plan_guidance}\n')
+        write('CHAT_POLISH_PROMPT.md', prompt.encode('utf-8'), human=True)
         output = io.StringIO(newline='')
         writer = csv.DictWriter(output, fieldnames=FIELDS)
         writer.writeheader()

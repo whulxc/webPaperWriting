@@ -25,7 +25,10 @@ PROVIDER_TOOLS=[native_schema({k:v for k,v in t.items() if k!='_meta'}) for t in
 
 def dispatch(cfg,name,args):
     if name not in {t['name'] for t in PROVIDER_TOOLS}:fail('TOOL_DENIED','Unknown provider tool')
-    validate(args,BY_NAME[name]['inputSchema']);cfg=select_project(cfg,args['project_id']);a={k:v for k,v in args.items() if k!='project_id'}
+    validate(args,BY_NAME[name]['inputSchema'])
+    from paper_studio.binding.lifecycle import guard_request
+    guard_request(cfg, name, args)
+    cfg=select_project(cfg,args['project_id']);a={k:v for k,v in args.items() if k!='project_id'}
     if a.pop('expected_config_revision', cfg.get('_config_revision')) != cfg.get('_config_revision'):
         fail('CONFIG_CHANGED','Project binding changed before provider call')
     require_admitted(cfg,name)
@@ -38,17 +41,25 @@ def dispatch(cfg,name,args):
         from paper_studio.evidence.index import inventory
         return inventory(cfg,**a)
     if name=='paper_project_context':
+        from paper_studio.drive.review_standard import describe as review_delivery
         if cfg.get('target_index', {}).get('enabled') and 'view' not in a:
             from paper_studio.gateway.target_lookup import entrypoints
-            return entrypoints(cfg)
+            return {**entrypoints(cfg), 'review_delivery': review_delivery(cfg)}
         from paper_studio.evidence.index import context
-        return context(cfg)
+        return {**context(cfg), 'review_delivery': review_delivery(cfg)}
     if name=='paper_reference_manage':
         from paper_studio.references.bib import inspect_bib
         return inspect_bib(cfg,**a)
+    if name=='paper_pptx_edit' and isinstance(a.get('program'),dict) and 'desktop_transfer' in a['program']:
+        fail('HOST_GATEWAY_REQUIRED','Drive Desktop transfer is served by the selected project Host Gateway')
     if name=='paper_pptx_edit' and a.get('action')=='import_drive':
         from paper_studio.drive.pptx_import import import_pptx
         return import_pptx(cfg,a)
+    if name == 'paper_pptx_edit' and a.get('action') in {'create','edit'}:
+        from paper_studio.capabilities import require_edit_kind
+        require_edit_kind(cfg,a['action'])
+        if not cfg.get('writable_roots'):
+            fail('WRITE_DENIED','Native editing requires a writable project scope')
     kinds={'paper_tex_build_submit':'tex','paper_figure_build':'figure','paper_pptx_edit':'pptx','paper_pdf_review':'pdf'}
     if name in kinds:return jobs.submit(cfg,kinds[name],a)
     if name=='paper_build_status':return jobs.read_status(cfg,**a)
@@ -75,7 +86,8 @@ def dispatch(cfg,name,args):
         from paper_studio.drive.verify import verify
         return verify(cfg,**a)
     if name=='paper_publish_to_drive':
-        if 'review_pdf' in a:
+        from paper_studio.capabilities import desktop_version_request
+        if 'review_pdf' in a or desktop_version_request(a):
             fail('GATEWAY_REQUIRED', 'Display a single review PDF through the project gateway')
         return jobs.submit_drive(cfg,a['version'],a.get('resume_build_id'))
     fail('TOOL_DENIED','Tool not implemented')

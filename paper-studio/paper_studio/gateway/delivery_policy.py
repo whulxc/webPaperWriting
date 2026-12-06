@@ -52,6 +52,11 @@ def guard_call(cfg, name, args, *, binding_tool=None, depth=0):
         if not isinstance(selected, str) or selected in {'plugin_tool', 'call_runtime_tool'}:
             blocked('unobserved_provider_binding')
         return guard_call(cfg, selected, args.get('arguments'), depth=depth + 1)
+    if name == 'research_job_artifact':
+        blocked(name)
+    if name == 'research_read' and args.get('action', 'text') != 'stat':
+        if PurePosixPath(args.get('path', '')).suffix.lower() in BINARY_SUFFIXES:
+            blocked(name)
     if name == 'paper_build_artifact' and args.get('action', 'metadata') not in {'metadata', 'copy_to_candidate'}:
         blocked(name)
     if name == 'project_artifact' and args.get('action', 'inspect') not in {'inspect', 'metadata'}:
@@ -72,6 +77,12 @@ def guard_call(cfg, name, args, *, binding_tool=None, depth=0):
             path = item.get('path', '') if isinstance(item, dict) else ''
             if not isinstance(path, str):
                 blocked(name)
+            if path == '@server' or path.startswith('@server/'):
+                from paper_studio.research.server_surface import parse, _check_delivery
+                request = parse(path)
+                if request is not None:
+                    _check_delivery(cfg, request)
+                continue
             if path.startswith('paper-review://'):
                 blocked(name)
             if path.startswith(('paper-index://', 'paper-history://')):

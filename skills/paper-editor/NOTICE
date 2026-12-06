@@ -1,0 +1,14 @@
+paper-editor / webPaperWriting — 许可与来源说明
+
+Copyright 2026 webPaperWriting contributors.
+
+原创部分
+本包由项目维护者原创的工作流指令、自有辅助代码，以及 Nature Writing / Nature Figure 的原创适配指南，依 Apache License, Version 2.0 提供。完整条款见同目录 LICENSE。该授权不改变第三方作品的许可，也不授权分发项目稿件、论文图像、期刊模板、数据或凭据。
+
+保留的第三方材料
+- references/anti-defensive-writing.md：Copyright (c) 2026 Kiterlin，MIT License。完整原许可随包保留在 references/anti-defensive-writing-LICENSE.md。此文件及其许可不被改为 Apache-2.0。
+- Nature Writing / Nature Figure 指南的设计来源、原创综合与改编范围仍分别记录于 references/nature-writing/references/provenance.md 和 references/nature-figure/references/provenance.md。Yuan1z0825/nature-skills 的 Apache-2.0 来源归属保留。其他来源仅按原来源说明作为概念参考，没有随包复制其未获许可的原文、图像、语料或模板。
+- Springer Nature 的名称仅用于说明参考期刊与写作/图件风格，不代表其认可或官方产品。官方作者指南、Academic Phrasebank、参考论文和期刊模板按各自来源及许可访问，不随本包取得再分发许可。
+
+范围
+本 LICENSE/NOTICE 随独立技能、Codex 与 Chat 的技能包共同提供。分发者保留已有第三方声明与来源说明。原始项目私有文件、外部运行时、字体、论文全文及图件不因技能许可而被纳入授权。

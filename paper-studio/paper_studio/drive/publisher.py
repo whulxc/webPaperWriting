@@ -11,6 +11,7 @@ from paper_studio.security.policy import *
 from paper_studio.versions.history import verify_version
 from paper_studio.drive.oauth_scopes import (DRIVE_FILE_SCOPE,DRIVE_FULL_SCOPE,
     validate_scope_string,validate_credential_scopes)
+from paper_studio.drive.preview_link import verified_file_url, normalize_verified_receipt
 SCOPE=DRIVE_FILE_SCOPE
 FULL_SCOPE=DRIVE_FULL_SCOPE
 API_ROOT='https://www.googleapis.com/'
@@ -89,6 +90,7 @@ def transport_diagnostics(error,method,path,headers):
 
 class Drive:
     resumable_transport_recoveries=0
+    owner_only_policy=True
     def __init__(self,path,*,persist_access_token=True,deadline=None):
         self.persist_access_token=persist_access_token
         self.deadline=deadline
@@ -194,6 +196,10 @@ class Drive:
         if 'permissions' in meta and (not meta['permissions'] or any(p.get('type')!='user' or p.get('role')!='owner' for p in meta['permissions'])):fail('DRIVE_NOT_PRIVATE','Configured review folder must have owner-only permissions')
         if 'permissions' not in meta:fail('DRIVE_PRIVACY_UNKNOWN','Drive did not return permissions; publication remains blocked')
         return meta
+    def verify_upload_access(self,meta,file_id):
+        permissions=meta.get('permissions')
+        if not isinstance(permissions,list) or not permissions or any(not isinstance(p,dict) or p.get('type')!='user' or p.get('role')!='owner' for p in permissions):
+            fail('DRIVE_NOT_PRIVATE','Uploaded file privacy could not be confirmed as owner-only',file_id=file_id)
     def folder(self,name,parent=None,exclusive=False,progress=None):
         query="trashed=false and mimeType='application/vnd.google-apps.folder' and name='"+name.replace("'","\\'")+"'"
         if parent:query+=" and '"+parent.replace("'","\\'")+"' in parents"
@@ -396,13 +402,14 @@ class Drive:
                     or remote_size!=size or meta.get('md5Checksum')!=md5.hexdigest() or meta.get('sha256Checksum')!=digest
                     or meta.get('appProperties',{}).get('sha256')!=digest or meta.get('appProperties',{}).get('software_id')!='webcodex-paper-studio'):
                     fail('DRIVE_READBACK_MISMATCH','Drive metadata/checksum verification failed',file_id=file_id)
-                if not meta.get('permissions') or any(p.get('type')!='user' or p.get('role')!='owner' for p in meta['permissions']):
-                    fail('DRIVE_NOT_PRIVATE','Uploaded file privacy could not be confirmed as owner-only',file_id=file_id)
+                self.verify_upload_access(meta,file_id)
                 after=os.fstat(stream.fileno())
                 if file_identity(before)!=file_identity(after):fail('REVISION_CONFLICT','Local upload source changed during publication')
                 receipt.update(status='completed',upload_complete=True,metadata_verified=True);checkpoint()
-                return {'id':file_id,'name':name,'bytes':size,'sha256':digest,'md5':md5.hexdigest(),'url':meta.get('webViewLink'),
+                return {'id':file_id,'name':name,'bytes':size,'sha256':digest,'md5':md5.hexdigest(),
+                        'url':verified_file_url(meta,file_id,expected_mime=mime,expected_parent=parent),
                         'transport':receipt['transport'],'metadata_verified':True,'server_sha256_verified':True,
+                        'access_verified':True,'owner_only_verified':self.owner_only_policy,
                         'expected_identity_verified':receipt['expected_identity_verified'],
                         **{key:receipt[key] for key in ['resumed_existing_session','new_session_started','session_transport_recoveries','network_events'] if key in receipt},
                         'chatgpt_fetched':False,'pages_seen':False,'human_accepted':False}
@@ -418,8 +425,8 @@ def public_receipt(value):
     """Remove upload capabilities/token/credential fields from job artifacts."""
     if isinstance(value,list):return [public_receipt(item) for item in value]
     if isinstance(value,dict):
-        return {key:public_receipt(item) for key,item in value.items()
-                if not any(word in key.lower() for word in ('session','token','secret','credential'))}
+        return normalize_verified_receipt({key:public_receipt(item) for key,item in value.items()
+                if not any(word in key.lower() for word in ('session','token','secret','credential'))})
     return value
 
 def publication_uploads(root,manifest,manifest_identity):
@@ -648,7 +655,9 @@ def _verified_recovery_metadata(meta,file_id,name,folder,identity,md5):
         or (meta.get('appProperties') or {}).get('software_id')!='webcodex-paper-studio'):
         fail('DRIVE_READBACK_MISMATCH','Recovery object identity/checksum does not match the immutable version',file_id=file_id,name=name)
     return {'id':file_id,'name':name,'bytes':identity['bytes'],'sha256':identity['sha256'],'md5':md5,
-            'url':meta.get('webViewLink'),'metadata_verified':True,'server_sha256_verified':True,
+            'url':verified_file_url(meta,file_id,expected_mime=mime,expected_parent=folder),
+            'metadata_verified':True,'server_sha256_verified':True,
+            'access_verified':True,'owner_only_verified':True,
             'expected_identity_verified':True,'chatgpt_fetched':False,'pages_seen':False,'human_accepted':False}
 
 
@@ -826,7 +835,7 @@ def recover_version(cfg,label,recovery_id,expected_manifest_sha256,*,deadline_se
             for _,name,identity in uploads:
                 _verify_known_file(drive,index,entries[name].get('id'),entries[name].get('remote_name',name),folder,identity,entries[name]['md5'])
             if safe_read(original_path.parent,original_path.name,RESPONSE_LIMIT)!=original_raw:fail('DRIVE_RECOVERY_MISMATCH','Original publication receipt changed during verification')
-            return prior
+            return normalize_verified_receipt(prior)
         verify_version_current(cfg,label)
         receipt={'schema':'paper-studio.drive-recovery.v1',**anchor,'recovery_id':recovery_id,'status':'recovering',
                  'upload_complete':False,'files':[],'reused_count':0,'new_count':0,'chatgpt_fetched':False,'pages_seen':False,'human_accepted':False}

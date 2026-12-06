@@ -6,30 +6,68 @@ are hash-checked generated copies, never an alternative authoring source.
 """
 from __future__ import annotations
 import argparse,hashlib,json,os,re,shutil,sysconfig,tempfile,zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/'skills/paper-editor'
 if not (SOURCE/'SKILL.md').is_file():
     SOURCE=Path(sysconfig.get_path('data'))/'share/webPaperWriting/skills/paper-editor'
-VERSION='0.9.11'
+VERSION='0.9.33'
 CONTRACT='paper-editor.project.v1'
 
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def _is_bytecode(relative):
+    path = Path(relative)
+    return '__pycache__' in path.parts or path.suffix == '.pyc'
+
+def _skill_hashes(root):
+    files = {}
+    for path in sorted(root.rglob('*')):
+        if path.is_symlink():
+            raise ValueError('Skill tree must not contain symlinks')
+        relative = path.relative_to(root)
+        if path.is_file() and not _is_bytecode(relative):
+            files[relative.as_posix()] = digest(path)
+    return files
+
 def source_manifest():
-    files={}
-    for path in sorted(SOURCE.rglob('*')):
-        if path.is_symlink():raise ValueError('Skill source must not contain symlinks')
-        if path.is_file():files[path.relative_to(SOURCE).as_posix()]=digest(path)
+    files = _skill_hashes(SOURCE)
     if 'SKILL.md' not in files:raise ValueError('Skill source missing')
-    for path in SOURCE.rglob('*.md'):
+    for relative in files:
+        path = SOURCE / relative
+        if path.suffix.lower() != '.md':
+            continue
         for link in re.findall(r'\]\(([^)]+)\)',path.read_text(encoding='utf-8')):
             if '://' in link or link.startswith('#'):continue
             target=(path.parent/link.split('#')[0]).resolve()
             if not target.is_relative_to(SOURCE) or not target.is_file():raise ValueError('Broken or escaping reference '+link)
     return {'version':VERSION,'skill_contract_version':CONTRACT,'source':str(SOURCE),'files':files}
 
-def style_component(original=None):
+def capture_source():
+    """Capture bytes once and prove they match the source manifest before output.
+
+    All package variants consume this snapshot, including generated sibling
+    skills and the top-level prompt. Later author edits belong to the next
+    package; they cannot silently invalidate this package's receipt.
+    """
+    manifest = source_manifest()
+    contents = {}
+    for relative, expected in manifest['files'].items():
+        path = SOURCE / relative
+        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+            raise ValueError('Skill source changed during packaging')
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected:
+            raise ValueError('Skill source changed during packaging')
+        contents[relative] = raw
+    if _skill_hashes(SOURCE) != manifest['files']:
+        raise ValueError('Skill source changed during packaging')
+    return manifest, contents
+
+
+def style_component(original=None, *, source_contents=None):
     """Derive the discoverable style skill from the bundled rulebook.
 
     Existing sibling components belong to the selected plugin. Leave their
@@ -38,9 +76,15 @@ def style_component(original=None):
     """
     rulebook=SOURCE/'references/anti-defensive-writing.md'
     license_file=SOURCE/'references/anti-defensive-writing-LICENSE.md'
-    if not rulebook.is_file() or not license_file.is_file():
+    if (source_contents is None and (not rulebook.is_file() or not license_file.is_file())
+            or source_contents is not None and not {
+                'references/anti-defensive-writing.md',
+                'references/anti-defensive-writing-LICENSE.md'} <= source_contents.keys()):
         raise ValueError('Style component requires the bundled rulebook and its license')
-    rule_bytes=rulebook.read_bytes()
+    rule_bytes=(source_contents['references/anti-defensive-writing.md']
+                if source_contents is not None else rulebook.read_bytes())
+    license_text=(source_contents['references/anti-defensive-writing-LICENSE.md'].decode('utf-8')
+                  if source_contents is not None else license_file.read_text(encoding='utf-8'))
     if not rule_bytes.startswith(b'---\nname: anti-defensive-writing\n'):
         raise ValueError('Bundled style rulebook has an unexpected skill identity')
     prefix='skills/anti-defensive-writing/'
@@ -59,7 +103,7 @@ Source and license are maintained together in the paper-editor source tree.
 Upstream source is Kiterlin/anti-defensive-writing at commit
 f516147d017a3fe43ae99192cb89d8261b0c8679.
 
-'''+license_file.read_text(encoding='utf-8')
+'''+license_text
     generated={prefix+'SKILL.md':rule_bytes,
                prefix+'agents/openai.yaml':agent.encode(),
                prefix+'references/UPSTREAM-LICENSE.md':attribution.encode()}
@@ -79,6 +123,28 @@ f516147d017a3fe43ae99192cb89d8261b0c8679.
     return selected,receipt
 
 
+def license_resources(source_contents, *, original=None):
+    """Keep our scoped notices in every skill; never relicense an existing App.
+
+    Older synthetic or external sources without either notice retain their
+    established packaging behavior. A partial notice pair is rejected before
+    any output so an incomplete licensed source cannot be distributed.
+    """
+    required = {'LICENSE', 'NOTICE'}
+    present = required.intersection(source_contents)
+    if present and present != required:
+        raise ValueError('Skill license resources require LICENSE and NOTICE together')
+    if not present:
+        return {}, {'mode':'legacy_source_without_scoped_notices', 'files':{}}
+    hashes = {name:hashlib.sha256(source_contents[name]).hexdigest() for name in sorted(required)}
+    # A fresh standalone plugin is entirely generated by this package. Existing
+    # App/plugin roots can carry independent terms; their root files are omitted
+    # from our overlay and the new skill's notices remain at their scoped paths.
+    root_files = {} if original is not None else {name:source_contents[name] for name in sorted(required)}
+    return root_files, {'mode':'scoped_skill_only' if original is not None else 'standalone_root_and_skill',
+                        'files':{'skills/paper-editor/'+name:value for name,value in hashes.items()}}
+
+
 def install(target, *, backup_root=None):
     manifest=source_manifest();target=Path(target).absolute()
     if target.is_symlink():raise ValueError('Refusing existing symlink install target')
@@ -86,8 +152,10 @@ def install(target, *, backup_root=None):
         marker=target/'.paper-editor-generated.json'
         if not marker.is_file():raise ValueError('Unmanaged existing install: '+str(target))
         old=json.loads(marker.read_text(encoding='utf-8'))
-        current={p.relative_to(target).as_posix():digest(p) for p in target.rglob('*') if p.is_file() and p!=marker}
-        if current!=old['files']:raise ValueError('User-edited installed copy; refusing overwrite')
+        current = _skill_hashes(target)
+        current.pop('.paper-editor-generated.json', None)
+        recorded = {name: value for name, value in old['files'].items() if not _is_bytecode(name)}
+        if current!=recorded:raise ValueError('User-edited installed copy; refusing overwrite')
         if current==manifest['files']:return {'target':str(target),'status':'unchanged'}
         # Versions are never replaced in place without a saved generated copy. A label
         # installed twice (a reviewed draft, then its final) is archived by content.
@@ -98,14 +166,19 @@ def install(target, *, backup_root=None):
         for history in (base/old['version'],base/(old['version']+'-'+content)):
             if not history.exists():
                 shutil.copytree(target,history);break
-            saved={p.relative_to(history).as_posix():digest(p) for p in history.rglob('*') if p.is_file() and p.name!='.paper-editor-generated.json'}
+            saved={name: value for name, value in _skill_hashes(history).items() if Path(name).name!='.paper-editor-generated.json'}
             if saved==current:break
         else:raise ValueError('Prior install archives differ from the installed copy')
     target.parent.mkdir(parents=True,exist_ok=True)
     stage=Path(tempfile.mkdtemp(prefix='.paper-editor-',dir=target.parent))
     try:
-        shutil.copytree(SOURCE,stage,dirs_exist_ok=True)
-        (stage/'.paper-editor-generated.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n', encoding='utf-8', newline='\n')
+        for relative, expected in manifest['files'].items():
+            destination = stage / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(SOURCE / relative, destination)
+            if digest(destination) != expected:
+                raise ValueError('Skill source changed during installation')
+        (stage/'.paper-editor-generated.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         if target.exists():
             old_path=stage.with_name(stage.name+'-old');os.replace(target,old_path)
             try:os.replace(stage,target)
@@ -127,17 +200,135 @@ def require_version_increase(current, proposed):
         raise ValueError('Plugin package version must increase independently of the Skill version')
 
 
+def publish_verified_archive(archive, files, manifest):
+    """Read every final ZIP member back before atomically publishing it.
+
+    Failed validation leaves any existing package and its receipt untouched.
+    The private temporary file is created in the destination filesystem, so
+    publication uses one atomic replace rather than a cross-device copy.
+    """
+    contents = {name: raw.encode('utf-8') if isinstance(raw, str) else raw
+                for name, raw in files.items()}
+    descriptor, temporary = tempfile.mkstemp(prefix='.' + archive.name + '-',
+                                              suffix='.tmp', dir=archive.parent)
+    os.close(descriptor)
+    stage = Path(temporary)
+    try:
+        with zipfile.ZipFile(stage, 'w', zipfile.ZIP_DEFLATED) as zipped:
+            for name, raw in contents.items():
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o100644 << 16
+                zipped.writestr(info, raw)
+        with zipfile.ZipFile(stage) as zipped:
+            names = zipped.namelist()
+            if len(names) != len(set(names)) or set(names) != set(contents):
+                raise ValueError('Skill package member inventory mismatch')
+            if zipped.testzip() is not None:
+                raise ValueError('Skill package ZIP failed verification')
+            for name, expected in contents.items():
+                if zipped.read(name) != expected:
+                    raise ValueError('Skill package final member mismatch: ' + name)
+            for relative, expected in manifest['files'].items():
+                raw = zipped.read('skills/paper-editor/' + relative)
+                if hashlib.sha256(raw).hexdigest() != expected:
+                    raise ValueError('Skill package source hash mismatch')
+        # An immutable, content-addressed file is never replaced in place.
+        with stage.open('r+b') as stream:os.fsync(stream.fileno())
+        content_sha = digest(stage)
+        immutable = archive.with_name(archive.stem + '-' + content_sha + archive.suffix)
+        with package_commit_lock(archive.parent):
+            if immutable.exists() or immutable.is_symlink():
+                if immutable.is_symlink() or immutable.read_bytes() != stage.read_bytes():
+                    raise ValueError('Immutable skill package collision')
+            else:
+                os.replace(stage, immutable)
+        if stage.exists():stage.unlink()
+        return immutable
+    finally:
+        if stage.exists():
+            stage.unlink()
+
+
+@contextmanager
+def package_commit_lock(output):
+    """Serialize receipt+compatibility-copy commits across local processes."""
+    lock = output / '.paper-editor-package.lock'
+    if lock.is_symlink() or lock.exists() and not lock.is_file():
+        raise ValueError('Invalid package commit lock')
+    with lock.open('a+b') as stream:
+        if os.name == 'nt':
+            import msvcrt
+            if stream.seek(0, os.SEEK_END) == 0:
+                stream.write(b'\0');stream.flush()
+            stream.seek(0);msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+            try:yield
+            finally:
+                stream.seek(0);msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            try:yield
+            finally:fcntl.flock(stream, fcntl.LOCK_UN)
+
+
+def atomic_receipt(path, receipt):
+    """A failed write leaves the previous receipt bytes authoritative."""
+    descriptor, name = tempfile.mkstemp(prefix='.' + path.name + '-', suffix='.tmp', dir=path.parent)
+    stage = Path(name)
+    try:
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write((json.dumps(receipt, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
+            stream.flush();os.fsync(stream.fileno())
+        os.replace(stage, path)
+    finally:
+        if stage.exists():stage.unlink()
+
+
+def commit_package_receipt(output, name, receipt, alias):
+    """The receipt is the commit point; fixed names are compatibility copies.
+
+    An interrupted alias update cannot invalidate the committed immutable ZIP.
+    A retry reuses identical bytes and refreshes the optional fixed copy.
+    """
+    receipt['compatibility_alias'] = {'path':str(alias), 'authoritative':False,
+                                      'update':'best_effort_after_receipt_commit'}
+    with package_commit_lock(output):
+        raw = Path(receipt['archive']).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != receipt['sha256']:
+            raise ValueError('Committed immutable skill package changed')
+        atomic_receipt(output / name, receipt)
+        stage = None
+        try:
+            descriptor, temporary = tempfile.mkstemp(prefix='.' + alias.name + '-', suffix='.tmp', dir=output)
+            os.close(descriptor);stage = Path(temporary)
+            with stage.open('wb') as stream:
+                stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            os.replace(stage, alias)
+        except OSError:
+            # Formal identity remains the immutable archive in the receipt.
+            # Fixed-path consumers can retry this same packaging invocation.
+            pass
+        finally:
+            if stage is not None and stage.exists():stage.unlink()
+    return receipt
+
+
 def package(output,expected_release_id=None,*,migration_snapshot=None,preserve_presentation=False,plugin_version=None):
     if expected_release_id is not None and not re.fullmatch(r'pluginrel_[0-9a-f]{32}',expected_release_id):
         raise ValueError('expected_release_id must be the live plugin release read immediately before publishing')
     original = json.loads(Path(migration_snapshot).read_text(encoding='utf-8')) if migration_snapshot else None
     current_snapshot = bool(original and expected_release_id and original['plugin']['current_release_id'] == expected_release_id)
+    if original and expected_release_id and not current_snapshot:
+        raise ValueError('An explicit live release requires its matching snapshot')
     if plugin_version is not None and not current_snapshot:
         raise ValueError('An independent plugin version requires the current release and its matching snapshot')
     release_version = plugin_version if plugin_version is not None else VERSION
     if current_snapshot:
         require_version_increase(original['plugin']['version'], release_version)
-    manifest=source_manifest();style_files,style_receipt=style_component(original)
+    manifest,source_contents=capture_source()
+    style_files,style_receipt=style_component(original,source_contents=source_contents)
+    root_licenses,license_receipt=license_resources(source_contents,original=original)
     out=Path(output).absolute();out.mkdir(parents=True,exist_ok=True)
     if original:
         plugin = json.loads(original['contents']['plugin.json'])
@@ -145,12 +336,12 @@ def package(output,expected_release_id=None,*,migration_snapshot=None,preserve_p
     else:
         interface = {'category': 'Scientific Research', 'capabilities': [],
                      'developerName': 'webPaperWriting contributors',
-                     'defaultPrompt': ['启用 web论文写作，在我选择的项目中写作，每次起草或返修时使用随包的反防御写作规则。']}
+                     'defaultPrompt': ['启用 web论文写作，沿当前项目接续材料写作。每次写作读取 Nature Writing、Anti-Defensive Writing 和当前章节的 Manchester Academic Phrasebank，图件任务联合 Nature Figure 与 Figure Panel Provenance，完成后沿项目受控构建与 Drive 交付。']}
         plugin = {'$schema':'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
                   'name':'paper-editor','author':{'name':'webPaperWriting contributors'},
                   'extensions':{'com.openai':{'interface':interface}}}
         overlay = {'name':'paper-editor','author':plugin['author'],'skills':'./skills/'}
-    description = 'web论文写作（Chat论文写作）：webPaperWriting 的共享技能。Codex 交接实验材料，Chat 沿用所选项目连接，使用随包的反防御写作规则完成双语撰写和返修。'
+    description = 'web论文写作（Chat论文写作）：webPaperWriting 的共享技能。Codex 交接实验材料，Chat 沿用所选项目连接，联合 Nature Writing、Manchester Academic Phrasebank 与 Anti-Defensive Writing 完成双语写作，图件任务联合 Nature Figure 与 Figure Panel Provenance。'
     plugin.update(version=release_version)
     interface = plugin['extensions']['com.openai']['interface']
     overlay.update(version=release_version)
@@ -181,33 +372,31 @@ policy:
   allow_implicit_invocation: false
   products: [CHAT]
 '''
+    support = original['contents'] if original and preserve_presentation else {}
     archive=out/f'paper-editor-{release_version}.zip'
-    def put(z, name, contents):
-        info = zipfile.ZipInfo(name, date_time=(1980,1,1,0,0,0))
-        info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = 0o100644 << 16
-        z.writestr(info, contents)
-    with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
-        put(z,'plugin.json',json.dumps(plugin,ensure_ascii=False,indent=2)+'\n')
-        put(z,'.codex-plugin/plugin.json',json.dumps(overlay,ensure_ascii=False,indent=2)+'\n')
-        put(z,'agents/openai.yaml',(SOURCE/'agents/openai.yaml').read_text(encoding='utf-8')+'  products: [CHAT]\n')
-        for rel in manifest['files']:put(z,'skills/paper-editor/'+rel,(SOURCE/rel).read_bytes())
-        put(z,'skills/sci-paper-workflow/SKILL.md',alias)
-        put(z,'skills/sci-paper-workflow/agents/openai.yaml',alias_agent)
-        for relative,raw in style_files.items():put(z,relative,raw)
-    with zipfile.ZipFile(archive) as z:
-        assert z.testzip() is None
-        assert json.loads(z.read('plugin.json'))['extensions']['com.openai']['interface']['defaultPrompt']==interface['defaultPrompt']
+    files = {}
+    def put(name, raw):
+        if name in files:raise ValueError('Duplicate skill package member')
+        files[name] = raw
+    put('plugin.json',json.dumps(plugin,ensure_ascii=False,indent=2)+'\n')
+    put('.codex-plugin/plugin.json',json.dumps(overlay,ensure_ascii=False,indent=2)+'\n')
+    put('agents/openai.yaml',support.get('agents/openai.yaml',source_contents['agents/openai.yaml'].decode('utf-8').rstrip()+'\n  products: [CHAT]\n'))
+    for rel in manifest['files']:put('skills/paper-editor/'+rel,source_contents[rel])
+    put('skills/sci-paper-workflow/SKILL.md',support.get('skills/sci-paper-workflow/SKILL.md',alias))
+    put('skills/sci-paper-workflow/agents/openai.yaml',support.get('skills/sci-paper-workflow/agents/openai.yaml',alias_agent))
+    for relative,raw in style_files.items():put(relative,raw)
+    for relative,raw in root_licenses.items():put(relative,raw)
+    alias=archive
+    archive=publish_verified_archive(archive, files, manifest)
     receipt={'archive':str(archive),'sha256':digest(archive),'version':release_version,'skill_version':VERSION,'skill_contract_version':CONTRACT,
              'plugin_id':original['plugin']['plugin_id'] if original else None,
              # Conditional cloud updates must use the live release read just before publishing;
              # the original snapshot release is kept only as provenance.
              'expected_release_id':expected_release_id,'original_snapshot_release_id':original['plugin']['current_release_id'] if original else None,
              'delete_paths':[f['path'] for f in (original['files'] if original else []) if f['path'].startswith('skills/sci-paper-workflow/references/')],
-             'source_manifest':manifest,'style_component':style_receipt,
+             'source_manifest':manifest,'style_component':style_receipt,'licenses':license_receipt,
              'account_status':'not_updated_by_packaging'}
-    (out/'package-receipt.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+'\n', encoding='utf-8', newline='\n')
-    return receipt
+    return commit_package_receipt(out, 'package-receipt.json', receipt, alias)
 
 
 def app_skill_package(output, *, snapshot, expected_release_id, plugin_version):
@@ -239,36 +428,31 @@ def app_skill_package(output, *, snapshot, expected_release_id, plugin_version):
         if legacy.get('skills') not in (None,'./skills','./skills/'):
             raise ValueError('Legacy App skill overlay requires the standard skills directory')
         manifests['.codex-plugin/plugin.json']={**legacy,'skills':'./skills'}
-    manifest=source_manifest();style_files,style_receipt=style_component(original)
+    manifest,source_contents=capture_source()
+    style_files,style_receipt=style_component(original,source_contents=source_contents)
+    root_licenses,license_receipt=license_resources(source_contents,original=original)
     out=Path(output).absolute();out.mkdir(parents=True,exist_ok=True)
     archive=out/f'paper-editor-{VERSION}-app-{plugin_version}-skills.zip'
-    with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as zipped:
-        def put(name,raw):
-            info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
-            info.compress_type=zipfile.ZIP_DEFLATED;info.external_attr=0o100644<<16
-            zipped.writestr(info,raw)
-        for name,value in manifests.items():
-            updated={**value,'version':plugin_version}
-            put(name,json.dumps(updated,ensure_ascii=False,indent=2)+'\n')
-        for relative in manifest['files']:
-            put('skills/paper-editor/'+relative,(SOURCE/relative).read_bytes())
-        for relative,raw in style_files.items():put(relative,raw)
-    with zipfile.ZipFile(archive) as zipped:
-        if zipped.testzip() is not None:raise ValueError('App skill overlay ZIP failed verification')
-        for name,value in manifests.items():
-            updated=json.loads(zipped.read(name));updated['version']=value['version']
-            if updated!=value:raise ValueError('App configuration changed during skill packaging')
-        for relative,expected in manifest['files'].items():
-            if hashlib.sha256(zipped.read('skills/paper-editor/'+relative)).hexdigest()!=expected:
-                raise ValueError('App skill overlay source hash mismatch')
+    files = {}
+    def put(name, raw):
+        if name in files:raise ValueError('Duplicate skill package member')
+        files[name] = raw
+    for name,value in manifests.items():
+        updated={**value,'version':plugin_version}
+        put(name,json.dumps(updated,ensure_ascii=False,indent=2)+'\n')
+    for relative in manifest['files']:
+        put('skills/paper-editor/'+relative,source_contents[relative])
+    for relative,raw in style_files.items():put(relative,raw)
+    for relative,raw in root_licenses.items():put(relative,raw)
+    alias=archive
+    archive=publish_verified_archive(archive, files, manifest)
     receipt={'archive':str(archive),'sha256':digest(archive),'version':plugin_version,'skill_version':VERSION,
              'plugin_id':metadata['plugin_id'],'expected_release_id':expected_release_id,
-             'source_manifest':manifest,'style_component':style_receipt,
+             'source_manifest':manifest,'style_component':style_receipt,'licenses':license_receipt,
              'skill_contract_version':CONTRACT,'delete_paths':[],
              'mode':'existing_app_skills_only','app_binding_preserved':True,
              'account_status':'not_updated_by_packaging'}
-    (out/'app-skill-package-receipt.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+'\n', encoding='utf-8', newline='\n')
-    return receipt
+    return commit_package_receipt(out, 'app-skill-package-receipt.json', receipt, alias)
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--output',required=True);p.add_argument('--install',action='append',default=[])

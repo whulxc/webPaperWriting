@@ -10,11 +10,12 @@ import time
 import urllib.parse
 
 from paper_studio.drive.publisher import Drive
+from paper_studio.drive.preview_link import FOLDER_MIME, verified_file_url
 from paper_studio.security.policy import StudioError,fail
 
 ID=re.compile(r'[A-Za-z0-9_-]{1,200}\Z')
 SHA=re.compile(r'[a-fA-F0-9]{64}\Z')
-FIELDS=('id','name','mimeType','size','md5Checksum','sha256Checksum','parents','webViewLink')
+FIELDS=('id','name','mimeType','size','md5Checksum','sha256Checksum','parents','webViewLink','trashed')
 
 
 def _error(error):
@@ -84,8 +85,18 @@ def verify(cfg,file_ids=None,checks=None):
             path='drive/v3/files/'+urllib.parse.quote(ident,safe='')+'?'+urllib.parse.urlencode({'fields':','.join(FIELDS),'supportsAllDrives':'true'})
             raw=drive.request('GET',path)
             if raw.get('id')!=ident:fail('DRIVE_PROTOCOL','Drive returned a different file identity')
+            if raw.get('trashed') is True:
+                fail('DRIVE_READBACK_MISMATCH','Drive metadata identifies a trashed file or folder')
             metadata={key:raw[key] for key in FIELDS if key in raw}
-            item={'id':ident,'status':'verified','metadata':metadata}
+            if raw.get('mimeType') == FOLDER_MIME:
+                navigation = 'https://drive.google.com/drive/folders/' + ident
+            else:
+                navigation = verified_file_url(raw, ident)
+            # The provider URL may be a download URL or point at another ID.
+            # The observed metadata identity determines our navigation target.
+            metadata['webViewLink'] = navigation
+            item={'id':ident,'status':'verified','metadata':metadata,'metadata_verified':True,
+                  'access_verified':True, 'navigation_url':navigation}
             comparisons={}
             for key,value in expected.get(ident,{}).items():
                 if key=='file_id':continue
@@ -97,6 +108,8 @@ def verify(cfg,file_ids=None,checks=None):
                 comparisons[key]={'status':outcome}
             if comparisons:
                 item.update(checks=comparisons,identity_verified=all(check['status']=='matched' for check in comparisons.values()))
+            if raw.get('mimeType') in {'application/pdf', 'image/png'} and item.get('identity_verified') is not False:
+                item['url'] = navigation
             result['files'].append(item)
         except Exception as error:result['files'].append({'id':ident,**_error(error)})
     result['all_files_accessible']=all(item['status']=='verified' for item in result['files'])

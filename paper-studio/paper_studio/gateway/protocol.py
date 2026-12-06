@@ -140,6 +140,10 @@ def _dispatch(gateway, message):
             'code': 'GATEWAY_ERROR', 'message': str(error)[:1000]}
         if notification:
             return None
+        if method == 'resources/read' and isinstance(error, StudioError) and error.code == 'RESOURCE_NOT_FOUND':
+            # Public missing/disabled resources are protocol failures, not
+            # internal errors. Never echo an untrusted URI or a local path.
+            return error_reply(request_id, ProtocolError(-32602 if modern else -32002, 'Resource not found'))
         if method == 'tools/call':
             result = {'content': [{'type': 'text', 'text': json.dumps(detail, ensure_ascii=False)}],
                       'structuredContent': {'error': detail}, 'isError': True}

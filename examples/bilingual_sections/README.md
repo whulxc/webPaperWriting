@@ -10,7 +10,7 @@ PYTHONPATH=paper-studio:. python examples/bilingual_sections/run.py \
   --texlive-root /absolute/texlive
 ```
 
-先在 Python 环境中安装本仓库，再按 [平台安装说明](../../docs/INSTALL.md)准备隔离构建依赖。示例无需已有论文、Drive、Zotero、Native服务或Tunnel。它复用正常材料交接、可信模板、依赖规划、异步构建、隔离XeLaTeX/BibTeX、版本归档和工件分片读取代码。
+本机使用受管Python时，在Python命令前使用 `codex-toolchain run python --host wsl --`。示例无需已有论文、Drive、Zotero、Native服务或Tunnel。它复用正常材料交接、可信模板、依赖规划、异步构建、隔离XeLaTeX/BibTeX、版本归档和工件分片读取代码。
 
 输出保存在指定目录。
 

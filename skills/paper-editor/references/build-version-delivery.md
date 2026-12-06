@@ -1,12 +1,10 @@
 # 受控构建、版本、PDF 审查与 Google Drive 交付
 
-本文中的 Drive 路线适用于已配置且选择该渠道的项目。无 Drive 的项目可继续本地工作，并按[文件交付策略](file-delivery-policy.md)使用实际可用且获准的 MCP 文件接收。`drive_links_only` 只在连接明确返回该设置时生效。
-
 ## 已有目标的只读取件
 
 已有 TeX 的文字对照按[轻量审阅](review-confirmation.md)沿原模板生成一份标记 TeX 和审阅 PDF，单语言任务只构建该语言。按需使用指定页预览；正式发布时再核当前修订的构建证据。
 
-用户只要已明确版本/修订、语言或图号时，优先按 [精确目标取件](indexed-targets.md)直读索引及已登记Drive ID，不先盘点runtime/工程或搜索Drive，不为读取而重建、重传或新建正式版本。默认先取 metadata 及已有 Drive 链接；原始 PDF 的内容分片和真实文件按下文附件例外读取；独立论文图和整页PNG预览明确区分。索引未启用、目标缺失或当前PDF已失效时报告真实状态，不默默换版。下面的构建/归档/发布步骤仅用于对应的已授权任务。
+用户只要已明确版本/修订、语言或图号时，优先按 [精确目标取件](indexed-targets.md)直读索引及已登记Drive ID，不先盘点runtime/工程或搜索Drive，不为读取而重建、重传或新建正式版本。默认先取 metadata 及已有 Drive 链接；原始 PDF 与所需附件按统一文件交付策略和当前准入取件；独立论文图和整页PNG预览明确区分。索引未启用、目标缺失或当前PDF已失效时报告真实状态，不默默换版。下面的构建/归档/发布步骤仅用于对应的已授权任务。
 
 ## 构建入口
 
@@ -22,7 +20,7 @@
 
 同一项目同时只运行一个构建任务。`BUILD_BUSY` 时先用 `paper_build_status` 查明阻塞任务：仍在运行就等待其终态；`recovery_required` 且源未变的 TeX/Drive 任务按上文恢复；worker 已失效又不能同源恢复（源稿已改、或图件/PPTX/PDF 任务）时，报告阻塞任务 ID，由 Codex 维护端用本机 `management.paper_build_recovery`（先 `list`/`inspect`，`close` 默认 dry-run，需 `--authorized` 和具体原因；保留全部证据、不删除文件）收口，Chat 不能调用该 CLI。`BUILD_RECORD_CORRUPT` 表示某个历史记录不可读，同样交本机核查，不换 request_id 绕过。
 
-`paper_build_artifact` 的 `metadata` 和 `copy_to_candidate` 用于查工件身份及项目内落盘。`image`、工件 `export`、资源链接和二进制 `chunk` 涉及宿主接收文件，按下文所选交付渠道处理。需要将文件传给 Chat 时，按[文件交付策略](file-delivery-policy.md)选择当前连接允许的动作。`HOST_ROUTE_REQUIRED` 表示动作的调用归属，按本轮用户选择和当前准入处理。
+`paper_build_artifact` 的 `metadata` 和 `copy_to_candidate` 用于查工件身份及项目内落盘。`image`、工件 `export`、资源链接和二进制 `chunk` 涉及宿主接收文件，普通展示与视觉审阅按下文默认 Drive 路径执行。需要将文件传给 Chat 时，按[文件交付策略](file-delivery-policy.md)选择当前连接允许的动作。`HOST_ROUTE_REQUIRED` 表示动作的调用归属，按本轮用户选择和当前准入处理。
 
 ## 版本合同
 
@@ -40,9 +38,9 @@ Runner 先执行本机 PDF 检查并按需渲染页面。Chat 需要视觉检查
 
 ## 默认Drive交付与附件例外
 
-文件向 Chat 传输前，先应用[文件交付策略](file-delivery-policy.md)。该策略按连接的 `chat_file_delivery` 决定附件请求如何处理。本节保留独立安装的兼容路径，`drive_links_only` 连接只采用其允许的链接和本机处理。
+文件向 Chat 传输前，先应用[文件交付策略](file-delivery-policy.md)。每次读取实时 review_delivery 与连接的 `chat_file_delivery`，核默认 Drive 审阅路线及实际可用的宿主附件或 sandbox 降级条件。受限 connector 沿其真实文件出口执行。
 
-已配置 Drive 的项目按同一原生路径执行：所选项目 Runner 读取与编辑项目源码，受控构建器生成 PDF，Runner 的 PDF 工具检查并渲染所需页，原 Publisher 直接读取本次构建产物上传已绑定的 Drive 目录，核对远端文件 ID、父目录、大小与服务端 SHA-256。Chat 读取任务、发布回执、文本和元数据。论文 PDF、独立图件、PPTX 和页预览需要在 Chat 展示或视觉审阅时，使用本项目已核 Drive 直达链接或 Drive 连接器按文件 ID 读取。已有正确对象时复用链接。新增展示只调用当前项目已支持的单文件或原 Publisher 入口，核实际文件 ID、类型、大小、SHA 和父目录；展示动作沿用原稿号，正式归档按作者发布指令执行。
+受控论文 PDF 的日常交付采用[Desktop 复制与云端核验](file-delivery-policy.md#论文-pdf-的默认交付)。Chat 用 `paper_copy_to_drive_desktop(build_id, expected_sha256, version, language)` 按本次构建的主 PDF 身份落地到项目已绑定的 Windows Google Drive Desktop 目录，再用 Chat Google Drive 插件按返回的项目文件夹等待同步并核 ID、大小、SHA、父目录与实际权限与当前账号可读性。服务复用同字节副本，异字节目标返回冲突。工具返回复制成功后仍需完成云端核验。旧 Schema 的 `review_pdf` Desktop 兼容入口、明确的 Publisher 备用与正式归档按该策略执行。图件、PPTX 及页预览沿各自已配置的流程，交付按实际文件类型和回执核验。
 
 PPTX 原生作业完成后，按实际工件清单使用 `paper_build_artifact(action="copy_to_candidate")` 保存可编辑原件至项目获准的新候选路径，并保留复制回执中的路径、SHA、大小、来源 `build_id` 和工件路径。按该候选路径继续对象检查、后续编辑和导出。交付合成版及单页版时，分别记录文件身份及其共同图件候选。仅生成在 Chat 临时目录的文件，工程交接状态保持待回收，直至实际导入成功。
 
@@ -51,22 +49,22 @@ PPTX 原生作业完成后，按实际工件清单使用 `paper_build_artifact(a
 PPTX 桥接和审阅副本使用 `application/vnd.openxmlformats-officedocument.presentationml.presentation`。用户要求 Google Slides 时，另行记录转换稿来源及独立 ID。回执包含制作路线、图源路径与 SHA、桥接或审阅文件 ID、构建输出及其实际核验结果。同一轮合成版与单页版关联同一候选，按需各交其文件身份。
 
 
-连接返回 `drive_links_only` 时，展示和视觉审阅使用项目 Drive 路径。不要通过项目连接直接返回 `action="image"`、工件 `export`、ResourceLink/resource、预览 widget、二进制 `chunk`/`content`，也不创建聊天下载按钮或附件。文本读取、元数据查询、Runner 本机渲染和检查、项目内 `copy_to_candidate` 继续使用原生工具。`paper_pptx_edit(action="export")` 是本地渲染作业，输出先留在工程，再按已核 Drive ID 展示。
+默认展示与视觉审阅优先交已核 Drive PDF/PNG，相关 PPTX/DOCX 等原件保留可编辑。文本读取、元数据查询、Runner 本机渲染和检查、项目内 `copy_to_candidate` 继续用原生工具。`paper_pptx_edit(action="export")` 沿原权限生成本地渲染输出。Drive 失败后，具备实际准入和文件接收能力的宿主可交 Chat 附件或 sandbox，具体 connector 传输限制继续执行。
 
-附件请求、缺少原始字节和无 Drive 时的交付选择统一按[文件交付策略](file-delivery-policy.md)处理。兼容模式下执行已明确选择的文件传输时，沿实际 Schema 和宿主批准流程核接收字节与 SHA。
+附件请求、缺少原始字节和无 Drive 时的交付选择统一按[文件交付策略](file-delivery-policy.md)处理。执行获准文件传输时，沿实际 Schema 和宿主批准流程核接收字节与 SHA。
 
-Drive 上传或按 ID 读取失败、类型不受支持、缺少校验值或页面暂不可查看时，记录具体错误、已完成的本地产物和后续所需步骤。继续已授权的修复；`drive_links_only` 模式继续按已核连接设置处理。Publisher 自己执行上传与完整性读回按其原有权限处理。
+Drive 上传或按 ID 读取失败、类型不受支持、缺少校验值或页面暂不可查看时，记录具体错误、已完成的本地产物和后续所需步骤。继续已授权修复，并按统一策略检查当前宿主可用的 Chat 附件或 sandbox。文件须真实可取得且通道已准入，Publisher 上传与完整性读回按原权限处理。
 
 文字对照只上传本次审阅 PDF，记录原稿与候选输入身份及实际 Drive 文件 ID。沿用原工程依赖，普通构建产生的快照和临时工件由构建器管理。提案登记、论文版本派生和整包 Publisher 均无需作为该操作的前置步骤。
 
-用户要求正式版本交付且项目选用 Drive 时，本地完成构建和不可变归档，Publisher 按已核清单上传。受管归档可能包括源文件与依赖，发布前检查范围。Chat 的成品回复使用[Drive 稿件展示格式](chat-writing.md#drive-稿件展示格式)，逐份列出对应 PDF。只启用版本发布也能工作，源同步是另一项能力。
+用户要求正式版本交付时，先读取所选项目的交付路线。Desktop 项目从已归档构建选择两语主 PDF，按原字节复制到已绑定的桌面同步目录，再由 Chat Drive 插件核验。明确要求整包 Publisher 发布时，沿已核清单上传；受管归档可能包括源文件与依赖，发布前检查范围。Chat 的成品回复使用[Drive 稿件展示格式](chat-writing.md#drive-稿件展示格式)，逐份列出对应 PDF。只启用版本发布也能工作，源同步是另一项能力。
 
 项目未配置 Drive 时，可继续本机写作、构建、检查并提供实际本机路径。用户明确选择本地交付时沿该选择执行。需要在 Chat 展示文件时，按[文件交付策略](file-delivery-policy.md)处理。兼容模式的章节附件入口见[章节交付](section-workflow.md)。区分已构建、已获批准传输、已收到文件和实际审过的页码。
 
 ## Google Drive 发布与核验
 
-- 文字审阅优先使用已配置的单文件展示能力。正式版本交付时，本机发布器（实际配置独立OAuth/同步时）按本轮授权清单将PDF、源文件、图件、页面PNG/索引、manifest和审阅记录上传到项目私有目录；不能因ChatGPT已连接Drive就假设本机有凭据。
-- 记录真实 Drive File ID、URL，并由原 Publisher 或 `paper_drive_verify` 核服务端 SHA-256、大小与父目录。服务器 SHA 不可见时如实报告并注明已有回执的来源。Chat 以实际核验结果说明状态，完整下载与聊天附件依上述例外处理。
+- 普通审阅 PDF 和 Desktop 项目的归档版 PDF 使用 Desktop 复制与 Chat Drive 核验。明确选择独立 Publisher API 或整包 Publisher 发布时，本机发布器按本轮授权清单上传至项目私有目录，并核对其实际凭据与范围。
+- 记录真实 Drive File ID、URL。Desktop 路线由 Chat Drive 插件核验大小、父目录和可获得的服务端 SHA-256。选用独立 Publisher 时，可由原 Publisher 或 `paper_drive_verify` 完成其核验。服务器 SHA 不可见时如实报告并注明已有回执的来源。Chat 以实际核验结果说明状态，完整下载与聊天附件依上述例外处理。
 - 区分阶段：`build_completed` / `upload_completed` / `drive_readback_verified` / `chat_pdf_access_verified` / `visual_review_completed` / `human_approved`。上一状态绝不等同下一状态。另明确 `chat_pdf_full_bytes_received` 和 `chat_pdf_sha256_independently_computed`；只有实际取得完整字节并独立计算才为true。未要求完整下载时写“未执行（本轮不要求）”，不因此判定正常Drive交付失败。
 - Publisher的源哈希/远端校验、ChatGPT的元数据核验、ChatGPT逐页视觉观察、ChatGPT完整字节重算分别记录；不能把Publisher结果称为ChatGPT完整字节独立核验。
 - 用户在 Drive 下载 PDF 后于外部批注再回传时，按[文件交付策略](file-delivery-policy.md)和实际导入入口接收。重新导入先核版本/hash再修改源稿。

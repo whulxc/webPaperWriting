@@ -1,10 +1,10 @@
-"""Project and revision guards adapted from prior project-scoped snapshots.
+"""Project and revision guards, adapted from audited IF safe_read/snapshots.
 
 Native WebCodex still owns normal FS edits; these guards also protect adapter
 snapshots and generated artifacts. A configured provider remains trusted code.
 """
 from __future__ import annotations
-import contextlib,ctypes,errno,hashlib,json,os,re,stat,tempfile,time
+import contextlib,ctypes,errno,hashlib,json,ntpath,os,re,stat,tempfile,time
 try:
     import fcntl
 except ImportError:
@@ -34,7 +34,7 @@ def no_links(path):
 # Additional projects inherit only workstation-wide settings; all identity and
 # filesystem boundary fields must be explicit so a typo cannot reuse old aliases.
 PROJECT_FIELDS={'project_id','project_root','artifact_root','state_root','native_project','native_artifact_project','writable_roots','readonly_roots'}
-OPTIONAL_PROJECT_FIELDS={'artifact_layout','manuscript_roots','zotero_readonly','zotero_write','zotero_backend','literature','evidence_reader','research_state_path','drive_source_sync','drive_folder_id','chapter_workflow','execution_policy','version_management','pdf_preview','target_index','review_proposals','job_index'}
+OPTIONAL_PROJECT_FIELDS={'artifact_layout','manuscript_roots','zotero_readonly','zotero_write','zotero_backend','literature','evidence_reader','research_state_path','drive_source_sync','drive_folder_id','drive_desktop','chapter_workflow','execution_policy','version_management','pdf_preview','target_index','review_proposals','job_index','research_project','server_read','review_drive_folder_id','codex_sessions','codex_desktop_queue'}
 
 def builds_root(cfg):
     """Resolve job storage without changing immutable version member paths."""
@@ -64,6 +64,21 @@ def validate_project_config(cfg):
     if 'pdf_preview' in cfg:
         from paper_studio.gateway.preview import validate_config
         validate_config(cfg)
+    if 'codex_desktop_queue' in cfg:
+        queue = cfg['codex_desktop_queue']
+        if (not cfg.get('codex_sessions') or not isinstance(queue, dict) or set(queue) != {'policy', 'generation'}
+                or queue['policy'] != 'use_current_desktop_profile'
+                or not isinstance(queue['generation'], str) or not re.fullmatch(r'[0-9a-f]{32}', queue['generation'])):
+            fail('CONFIG_INVALID', 'The desktop queue policy requires a verified project registration and generation')
+    if 'codex_sessions' in cfg:
+        from paper_studio.codex_sessions.service import validate_config as validate_sessions
+        from paper_studio.codex_sessions.client import SessionError
+        try:
+            validate_sessions(cfg)
+        except SessionError as exc:
+            fail(exc.code, str(exc))
+    if 'review_drive_folder_id' in cfg and (not isinstance(cfg['review_drive_folder_id'], str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,200}',cfg['review_drive_folder_id'])):
+        fail('CONFIG_INVALID','The project review folder requires an explicit Google Drive ID')
     if cfg.get('drive_folder_id') is not None:
         if not isinstance(cfg['drive_folder_id'],str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,200}',cfg['drive_folder_id']):
             fail('CONFIG_INVALID','Publisher folder must be an explicit valid Google Drive ID')
@@ -138,9 +153,20 @@ def validate_project_config(cfg):
     if 'research_state_path' in cfg:
         path_for(cfg,cfg['research_state_path'],True)
         if not cfg['research_state_path'].endswith('.json'):fail('CONFIG_INVALID','Project continuity must identify one writable JSON file')
+    if 'server_read' in cfg:
+        from paper_studio.research.server_binding import validate as validate_server
+        validate_server(cfg['server_read'], cfg['project_id'])
+    if 'research_project' in cfg:
+        from paper_studio.research.config import validate_config as validate_research
+        validate_research(cfg)
+    elif cfg.get('admission_profile') == 'research-project.v1':
+        fail('CONFIG_INVALID','A research-only connection requires an explicit research root')
     if 'drive_source_sync' in cfg:
         from paper_studio.drive.source_sync import config
         config(cfg)
+    if 'drive_desktop' in cfg:
+        from paper_studio.drive.desktop_delivery import desktop_config
+        desktop_config(cfg)
     return cfg
 
 def load_config(path):
@@ -154,28 +180,68 @@ def load_config(path):
 def resolve_projects(config):
     # Shared validation for the Gateway, provider and local manager.
     cfg=dict(config)
+    cfg.pop('_project_tool_ceiling', None)
     if cfg.get('chat_file_delivery', 'native') not in ('native', 'drive_links_only'):
         fail('CONFIG_INVALID','chat_file_delivery must be native or drive_links_only')
     extra=cfg.get('projects',[])
     if not isinstance(extra,list):fail('CONFIG_INVALID','projects must be an array')
     validate_project_config(cfg)
     resolved=[]
+    allowed_fields = PROJECT_FIELDS | OPTIONAL_PROJECT_FIELDS | {'admitted_tools'}
     for entry in extra:
-        if not isinstance(entry,dict) or not PROJECT_FIELDS<=set(entry) or set(entry)-PROJECT_FIELDS-OPTIONAL_PROJECT_FIELDS:fail('CONFIG_INVALID','Additional project requires exact project boundary fields')
+        if not isinstance(entry, dict) or not PROJECT_FIELDS <= entry.keys() <= allowed_fields:
+            fail('CONFIG_INVALID', 'Additional project requires exact project boundary fields')
         item={k:v for k,v in cfg.items() if k not in PROJECT_FIELDS|OPTIONAL_PROJECT_FIELDS|{'projects','_projects'}}
-        item.update(entry);validate_project_config(item);resolved.append(item)
+        item.update(entry)
+        validate_project_config(item)
+        if 'admitted_tools' in entry:
+            # Discovery is always available. Reject a widening request instead of silently dropping tools.
+            if 'admitted_tools' in cfg:
+                from paper_studio.capabilities import DISCOVERY_TOOLS
+                if not set(entry['admitted_tools']) <= set(cfg['admitted_tools']) | DISCOVERY_TOOLS:
+                    fail('CONFIG_INVALID', 'Additional project tools exceed the connection tool ceiling')
+            item['_project_tool_ceiling'] = True
+        resolved.append(item)
     projects=[cfg,*resolved];ids=set();aliases=set();trees=[]
+    desktop_folders = set()
+    desktop_ids = set()
+    review_folders = {}
+    codex_directories, codex_projects, codex_states = set(), set(), set()
     for item in projects:
         if item['project_id'] in ids:fail('CONFIG_INVALID','Duplicate project identity')
         ids.add(item['project_id'])
+        sessions = item.get('codex_sessions')
+        if sessions:
+            if sessions.get('host') == 'wsl-app':
+                directory, state = ((sessions['distribution'], sessions[k]) for k in ('cwd', 'state_root'))
+            else:
+                directory, state = (ntpath.normcase(sessions[k]) for k in ('cwd', 'state_root'))
+            if directory in codex_directories or sessions['app_project_id'] in codex_projects or state in codex_states:
+                fail('CONFIG_INVALID','Each project needs a distinct Codex App project, working directory and private request store')
+            codex_directories.add(directory)
+            codex_projects.add(sessions['app_project_id'])
+            codex_states.add(state)
+        for folder_id in (item.get('review_drive_folder_id'), (item.get('drive_desktop') or {}).get('project_folder_id')):
+            if folder_id and review_folders.setdefault(folder_id, item['project_id']) != item['project_id']:
+                fail('CONFIG_INVALID','The same review folder cannot be bound to different projects')
+        if 'drive_desktop' in item:
+            desktop = item['drive_desktop']
+            directory = desktop['project_folder'].casefold()
+            if directory in desktop_folders or desktop['project_folder_id'] in desktop_ids:
+                fail('CONFIG_INVALID', 'Each project needs a distinct Drive Desktop folder and cloud ID')
+            desktop_folders.add(directory)
+            desktop_ids.add(desktop['project_folder_id'])
         for key in ['native_project','native_artifact_project']:
             alias=item.get(key)
             if alias is not None:
                 if not isinstance(alias,str) or not alias or alias in aliases:fail('CONFIG_INVALID','Native project aliases must be unique')
                 aliases.add(alias)
         current=[]
-        for key in ['project_root','artifact_root','state_root']:
-            tree=Path(item[key])
+        boundaries = [item[key] for key in ('project_root', 'artifact_root', 'state_root')]
+        if 'research_project' in item:
+            boundaries.append(item['research_project']['root'])
+        for boundary in boundaries:
+            tree=Path(boundary)
             if any(tree.is_relative_to(other) or other.is_relative_to(tree) for other in trees):fail('CONFIG_INVALID','Project filesystem boundaries overlap')
             current.append(tree)
         trees.extend(current)
@@ -205,7 +271,10 @@ def relpath(value):
     return p
 
 def path_for(cfg,value,write=False):
-    p=relpath(value);root=Path(cfg['project_root']);dest=root.joinpath(*p.parts);no_links(dest)
+    p=relpath(value)
+    if p.parts and p.parts[0] == '@server':
+        fail('WRITE_DENIED' if write else 'PATH_DENIED', 'Use the read-only project server locator')
+    root=Path(cfg['project_root']);dest=root.joinpath(*p.parts);no_links(dest)
     if write and cfg.get('chapter_workflow'):
         from paper_studio.chapters.workflow import guard_write
         guard_write(cfg,value)

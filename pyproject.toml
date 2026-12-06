@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "webPaperWriting"
-version = "0.8.1"
+version = "2.0.0"
 requires-python = ">=3.11"
-description = "AI-assisted research writing with source-linked evidence and reviewable bilingual revisions"
+description = "Project-scoped, evidence-linked bilingual paper writing"
 readme = "README.md"
 license = {file = "LICENSE"}
 dependencies = ["PyYAML>=6,<7"]
@@ -19,9 +19,13 @@ Issues = "https://github.com/whulxc/webPaperWriting/issues"
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]
+figures = ["python-pptx==1.0.2", "numpy==2.5.1", "matplotlib==3.11.1", "scipy==1.18.0", "pandas==3.0.5", "lxml==6.1.3", "Pillow==13.0.0", "CairoSVG==2.8.2", "PyMuPDF==1.28.2", "XlsxWriter==3.3.1"]
 
 [project.scripts]
 paper-demo = "paper_studio.demo:main"
+paper-project = "management.paper_project:main"
+paper-literature = "paper_studio.references.corpus:main"
+paper-submission-check = "management.paper_submission_check:main"
 paper-skill = "management.paper_editor_package:main"
 paper-bootstrap = "paper_studio.bootstrap.__main__:main"
 paper-handoff = "paper_studio.bootstrap.handoff:main"
@@ -36,7 +40,7 @@ paper-provider = "paper_studio.provider.main:main"
 paper-rebind = "management.paper_rebind:main"
 paper-review-comments = "management.paper_review_comments:main"
 paper-tex-redline = "management.paper_tex_redline:main"
-paper-review-display = "management.paper_review_display:main"
+paper-review-display = "management.paper_review_display_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["paper-studio", "."]
@@ -48,6 +52,7 @@ paper_studio = "paper-studio/paper_studio"
 management = "management"
 
 [tool.setuptools.package-data]
+"paper_studio.references.engines" = ["*.txt"]
 "paper_studio.gateway" = [
     "section-download.html",
     "pdf-preview.html",
@@ -60,6 +65,14 @@ management = "management"
 ]
 
 [tool.setuptools.data-files]
-"share/webPaperWriting/skills/paper-editor" = ["skills/paper-editor/SKILL.md"]
+"share/webPaperWriting/scripts" = ["scripts/install-codex-recovery.ps1"]
+"share/webPaperWriting/skills/paper-editor" = ["skills/paper-editor/SKILL.md", "skills/paper-editor/LICENSE", "skills/paper-editor/NOTICE"]
 "share/webPaperWriting/skills/paper-editor/agents" = ["skills/paper-editor/agents/openai.yaml"]
+"share/webPaperWriting/skills/paper-editor/scripts" = ["skills/paper-editor/scripts/*.py"]
 "share/webPaperWriting/skills/paper-editor/references" = ["skills/paper-editor/references/*.md"]
+"share/webPaperWriting/skills/paper-editor/references/nature-writing" = ["skills/paper-editor/references/nature-writing/*.md"]
+"share/webPaperWriting/skills/paper-editor/references/nature-writing/references" = ["skills/paper-editor/references/nature-writing/references/*.md"]
+"share/webPaperWriting/skills/paper-editor/references/nature-figure" = ["skills/paper-editor/references/nature-figure/*.md"]
+"share/webPaperWriting/skills/paper-editor/references/nature-figure/references" = ["skills/paper-editor/references/nature-figure/references/*.md"]
+"share/webPaperWriting/skills/paper-editor/references/figure-panel-provenance" = ["skills/paper-editor/references/figure-panel-provenance/*.md"]
+"share/webPaperWriting/skills/paper-editor/references/nature-figure/agents" = ["skills/paper-editor/references/nature-figure/agents/*.yaml"]

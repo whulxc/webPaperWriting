@@ -1,15 +1,11 @@
-# Repository instructions
+# webPaperWriting 公共仓库规则
 
-This is the public webPaperWriting source repository. Read `README.md`, `docs/AI_ONBOARDING.md`, and the affected implementation before editing. Release tag `V0.8.1` corresponds to Python version `0.8.1`; the shared writing skill keeps its own version. `webcodex-paper-studio` remains a protocol/runtime identifier used by existing callers.
+本仓库包含公开实现和合成示例。先读 README、docs/AI_ONBOARDING.md 和本次涉及的模块。软件候选版本为 `0.9.0rc6`，技能使用自己的版本。`webcodex-paper-studio` 保留为既有运行标识。
 
-Use synthetic project data in examples and tests. Preserve unrelated local changes. Keep secrets, cloud sessions, real papers, personal prompts, project diaries, downloaded reference PDFs, and generated build directories outside this repository.
+Python 实现位于 paper-studio/paper_studio，命令入口位于 management，共享写作规则位于 skills/paper-editor。MCP 工具清单由实际 contracts 生成，运行时仍以 tools/list 和项目能力为准。
 
-The Python implementation lives in `paper-studio/paper_studio/`, command wrappers in `management/`, and the shared writing skill in `skills/paper-editor/`. Machine-readable MCP contracts are generated from `paper_studio/contracts.py`; update generated files through the supplied release tooling. Project config determines admitted capabilities and file permissions.
+保留并发修改。示例和测试使用合成材料，凭证、项目私有配置、真实论文、全文、个人提示和生成输出保留在用户选择的工程或私有状态目录。原始数据和冻结结果按项目规则保护。
 
-`paper-demo` supplies a small read-only synthetic MCP adapter. `paper-gateway` supplies the project-scoped gateway backed by the user's configured runtime. Use the relevant entry point when validating behavior. A host that can load a skill still needs an admitted tool connection to operate a project.
+改变接口、打包资源或命令入口后执行相关验证，并从实际生成包在源码目录外验收。Windows 和 macOS 客户端使用文档记录的构建机路线。构建、文件交付、Chat 展示和作者接受分别记录真实结果。
 
-Keep controlled builds on the Linux isolation backend. Unsupported OS capabilities must return a specific unavailable result. Guard source revisions, paths, output identities, and author confirmation at the existing boundaries. An outcome that becomes uncertain after an external effect needs reconciliation before a retry.
-
-Use the current environment's Python, a dedicated environment when installing dependencies, and explicit output paths for generated artifacts. Check the relevant tests and build the actual distribution when changing packaged resources or console entry points. Add regression coverage for a specific failure the existing suite would miss. Record static, synthetic, packaging, client, and platform validation according to what actually ran.
-
-When changing writing behavior, follow the skill's scoped workflow and references. Cross-project facts come from the user's selected project. This repository ships reusable methods and synthetic demonstrations. Keep detailed installation instructions in `docs/INSTALL.md`, platform evidence in `docs/COMPATIBILITY.md`, and AI setup in `docs/AI_ONBOARDING.md`.
+用户说安装或配置时，先识别当前科研根和稿件身份，使用 paper-project 对应子命令和实时帮助。新 Chat 读短提示、项目交接、当前版本和作者决定。全文写作按 paper-editor 中的流程，局部修改按用户指定范围推进。

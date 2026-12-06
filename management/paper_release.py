@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import argparse
 import ast
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import hashlib
 import json
 import os
@@ -40,6 +43,7 @@ EXTRA_SOURCES = ('management/native_client.py', 'management/paper_rebind.py', 'm
                  'paper-studio/paper_studio/gateway/preview_vendor/cmaps.json',
                  'paper-studio/paper_studio/gateway/preview_vendor/CMAPS_LICENSE',
                  'paper-studio/requirements.optional.txt',
+                 'paper-studio/paper_studio/references/engines/requirements-paperqa-2026.8.12-linux-py312.txt',
                  'paper-studio/requirements.zotero.txt')
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
 EXCLUDED_SOURCE_PARTS = frozenset({'__pycache__', 'tests', 'fixtures', 'logs', 'artifacts',
@@ -189,6 +193,8 @@ def verify_release(release_path, expected_sha256=None):
 
 
 def build_release(source_root, release_root):
+    if fcntl is None:
+        raise RuntimeError('PLATFORM_UNSUPPORTED: immutable runtime release writes require POSIX file locks; use WSL 2 or Linux')
     source_root, paths = source_files(source_root)
     destination = ordinary(release_root, directory=True)
     if destination.is_relative_to(source_root):

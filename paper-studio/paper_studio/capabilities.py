@@ -8,10 +8,13 @@ The existing operation validators remain authoritative for each actual request.
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+import re
 
 from paper_studio import __version__
 from paper_studio.contracts import BY_NAME
+from paper_studio.research.interface import PROFILE as RESEARCH_PROFILE, TOOL_NAMES as RESEARCH_TOOLS
 from paper_studio.security.policy import fail
+from paper_studio.gateway.codex_sessions import NAMES as CODEX_TOOLS
 
 
 SCHEMA = 'paper-studio.capabilities.v1'
@@ -44,7 +47,13 @@ _V3_INDEX_TOOLS = frozenset({'paper_index_get', 'paper_index_revise'})
 REVIEW_TOOLS = frozenset({'paper_review_proposal', 'paper_material_get'})
 INDEX_TOOLS = _V3_INDEX_TOOLS | REVIEW_TOOLS
 ADMISSION_PROFILES['paper-editor.v3'] = ADMISSION_PROFILES['paper-editor.v2'] | _V3_INDEX_TOOLS
-ADMISSION_PROFILES['paper-editor.v4'] = ADMISSION_PROFILES['paper-editor.v3'] | REVIEW_TOOLS
+DESKTOP_TOOL = 'paper_copy_to_drive_desktop'
+ARTIFACT_TRANSFER = 'paper_artifact_transfer'
+ADMISSION_PROFILES['paper-editor.v4'] = ADMISSION_PROFILES['paper-editor.v3'] | REVIEW_TOOLS | {DESKTOP_TOOL, ARTIFACT_TRANSFER}
+NEW_FIGURE_PROFILE = 'paper-editor.figures.v1'
+ADMISSION_PROFILES[NEW_FIGURE_PROFILE] = ADMISSION_PROFILES[PAPER_EDITOR_PROFILE] | {DESKTOP_TOOL, ARTIFACT_TRANSFER}
+ADMISSION_PROFILES['paper-editor.project.v1'] = ADMISSION_PROFILES['paper-editor.v2'] | {DESKTOP_TOOL, ARTIFACT_TRANSFER}
+ADMISSION_PROFILES[RESEARCH_PROFILE] = DISCOVERY_TOOLS | RESEARCH_TOOLS
 LEGACY_EXTENSION_ADMISSION = frozenset({
     'paper_runtime_status', 'paper_project_context', 'paper_project_inventory',
     'paper_read_files', 'paper_edit_files', 'paper_tex_build_submit',
@@ -53,7 +62,8 @@ LEGACY_EXTENSION_ADMISSION = frozenset({
     'paper_version_list', 'paper_version_save', 'paper_publish_to_drive',
     'paper_source_sync', 'paper_build_plan',
 })
-HOST_TOOLS = REVIEW_TOOLS | frozenset({
+HOST_TOOLS = REVIEW_TOOLS | RESEARCH_TOOLS | CODEX_TOOLS | frozenset({
+    DESKTOP_TOOL, ARTIFACT_TRANSFER,
     'paper_index_get', 'paper_index_revise',
     'paper_pdf_preview',
     'paper_section','paper_section_delivery','paper_review_comments',
@@ -95,6 +105,12 @@ def admitted_tool_names(cfg):
     validate_admission(cfg)
     profile = cfg.get('admission_profile')
     ceiling = ADMISSION_PROFILES[profile] if profile else frozenset(BY_NAME)
+    # A private research grant belongs to this selected project only.
+    if cfg.get('research_project') is None:
+        ceiling = ceiling - RESEARCH_TOOLS
+    else:
+        ceiling = ceiling | RESEARCH_TOOLS
+    ceiling = (ceiling | CODEX_TOOLS) if cfg.get('codex_sessions') else (ceiling - CODEX_TOOLS)
     names = cfg.get('admitted_tools')
     return (ceiling if names is None else ceiling.intersection(names)) | DISCOVERY_TOOLS
 
@@ -108,19 +124,57 @@ def visible_index_tools(cfg):
     return names.intersection(admitted_tool_names(cfg))
 
 
+def visible_tools(cfg):
+    if cfg.get('admission_profile') == RESEARCH_PROFILE:
+        return admitted_tool_names(cfg)
+    admitted = admitted_tool_names(cfg)
+    visible = ((frozenset(BY_NAME) - INDEX_TOOLS - RESEARCH_TOOLS - CODEX_TOOLS)
+               | visible_index_tools(cfg) | (admitted & (RESEARCH_TOOLS | CODEX_TOOLS)))
+    return visible & admitted if cfg.get('_project_tool_ceiling') else visible
+
+
 def legacy_release_blocked(cfg, name, args):
     return bool(cfg.get('target_index', {}).get('enabled') and (
         name == 'paper_version_save' or name == 'paper_version_derive' and args.get('action') in {'promote', 'activate'}))
 
 
+def review_transport(cfg, args):
+    return args.get('transport', 'drive_desktop' if 'drive_desktop' in cfg else 'publisher')
+
+
+def reviews_enabled(cfg):
+    return (cfg.get('admission_profile') in {'paper-editor.v4', 'paper-editor.project.v1'}
+            and cfg.get('execution_policy', {}).get('allow_text_reviews') is True)
+
+
+def desktop_version_request(args):
+    """Decode the reserved selector for clients whose published schema has only version."""
+    value = args.get('version')
+    if not isinstance(value, str) or not value.startswith('paper-desktop://'):
+        return None
+    match = re.fullmatch(r'paper-desktop://(rb_[0-9a-f]{24})/([0-9a-f]{64})/(en|zh)/([A-Za-z0-9][A-Za-z0-9._-]{0,63})', value)
+    if not match or {'transport','review_pdf','resume_build_id'}.intersection(args):
+        fail('INVALID_ARGUMENT', 'Use the desktop selector alone with the exact build, PDF SHA256, language and version')
+    return dict(zip(('build_id','expected_sha256','language','version'), match.groups()))
+
+
 def guard_release_route(cfg, name, args):
+    desktop = name == DESKTOP_TOOL
     if name == 'paper_publish_to_drive':
         review = 'review_pdf' in args
         if review == ('version' in args) or review and 'resume_build_id' in args:
             fail('SCHEMA_INVALID', 'Select one review_pdf or a version with optional resume_build_id')
-        if review and (cfg.get('admission_profile') != 'paper-editor.v4'
-                       or cfg.get('execution_policy', {}).get('allow_text_reviews') is not True):
+        if not review and 'transport' in args:
+            fail('SCHEMA_INVALID', 'Select a transport only for a single review PDF')
+        if review and not reviews_enabled(cfg):
             fail('PERMISSION_DENIED', 'The project has not enabled single-PDF text reviews')
+        desktop = (review and review_transport(cfg, args) == 'drive_desktop') or desktop_version_request(args) is not None
+    if desktop:
+        require_admitted(cfg, DESKTOP_TOOL)
+        if not reviews_enabled(cfg):
+            fail('PERMISSION_DENIED', 'The project has not enabled single-PDF text reviews')
+        if not cfg.get('drive_desktop'):
+            fail('DESKTOP_DELIVERY_NOT_CONFIGURED', 'Bind a project Drive Desktop folder first')
     if legacy_release_blocked(cfg, name, args):
         fail('EXPLICIT_RELEASE_REQUIRED', 'Register an explicitly requested formal release through the local index publisher')
 
@@ -188,6 +242,31 @@ def _writable(cfg):
     return bool(cfg.get('writable_roots'))
 
 
+def _candidate_registration(cfg, targets):
+    from paper_studio.latex.candidate import ROOT, SCHEMA, SUFFIX, recipe_sha256
+
+    root = PurePosixPath(ROOT)
+    writable = [PurePosixPath(path) for path in cfg.get('writable_roots', [])]
+    scopes = {root if root.is_relative_to(path) else path for path in writable
+              if root.is_relative_to(path) or path.is_relative_to(root) and not path.suffix}
+    scopes = sorted(str(path) for path in scopes
+                    if not any(path.is_relative_to(ro) for ro in cfg.get('readonly_roots', [])))
+    tools = admitted_tool_names(cfg)
+    if (not targets or not scopes or 'create' not in cfg.get('allowed_edit_kinds', EDIT_KINDS)
+            or not {'paper_edit_files', 'paper_build_plan', 'paper_tex_build_submit'} <= tools):
+        return {'status': 'not_configured'}
+    return {
+        'status': 'available', 'writable_roots': scopes, 'declaration_suffix': SUFFIX,
+        'declaration': {'schema': SCHEMA, 'project_id': cfg['project_id'], 'tex_path': '<project-relative .tex path>',
+                        'source_sha256': '<SHA-256 from paper_read_files>', 'base_target': '<registered target name>',
+                        'base_recipe_sha256': '<digest of that target from base_recipes>'},
+        'base_recipes': {name: recipe_sha256(target) for name, target in sorted(targets.items())},
+        'workflow': 'Use paper_edit_files to save this JSON beside the entry, appending the suffix to its full .tex name. '
+                    'Run paper_build_plan on that .tex path. Submit with its expected_revision and expected_input_sha256=input_sha256. '
+                    'When editing the entry, update source_sha256 in the declaration using the current read_revision.'
+    }
+
+
 def _pptx_candidate_directories(cfg):
     figures = PurePosixPath(cfg.get('execution_policy', {}).get('figure_root', 'candidates'))
     roots = set()
@@ -221,6 +300,12 @@ def _tool_state(cfg, name, args):
             return blocked_delivery
         if name == 'paper_review_proposal' and args.get('action') == 'get' and args.get('part') == 'artifact':
             return blocked_delivery
+    if name in RESEARCH_TOOLS:
+        if name == 'research_write' and not cfg['research_project']['writable_roots']:
+            return _state('permission_denied', 'no_research_write_scope')
+        if name == 'research_job_artifact' and restricted(cfg):
+            return _state('permission_denied', 'chat_file_delivery_drive_links_only')
+        return _state(reason='locally_registered_research_root')
     if name in REVIEW_TOOLS:
         if name not in visible_index_tools(cfg):
             return _state('not_configured', 'indexed_review_workflow_not_enabled')
@@ -244,8 +329,9 @@ def _tool_state(cfg, name, args):
             return _state('not_configured','project_pdf_preview_not_configured')
         if 'paper_build_artifact' not in admitted_tool_names(cfg):
             return _state('permission_denied','project_artifact_read_not_admitted')
-        return _state(reason='current_native_binding_and_immutable_archive_checked_on_call',
-                      version=cfg['pdf_preview']['version'])
+        return _state(reason='current_native_binding_and_exact_pdf_checked_on_call',
+                      version=cfg['pdf_preview'].get('version'),
+                      completed_builds=cfg['pdf_preview'].get('allow_completed_builds',False))
     if name == 'paper_section_delivery':
         if cfg.get('chapter_workflow') or cfg.get('execution_policy',{}).get('tex_targets'):
             return _state(reason='verified_section_or_immutable_manuscript_archive_checked_on_call')
@@ -262,8 +348,7 @@ def _tool_state(cfg, name, args):
         if args.get('action')=='apply' and (not _writable(cfg)
                 or 'edit' not in cfg.get('allowed_edit_kinds', EDIT_KINDS)):
             return _state('permission_denied','no_confirmed_source_edit_scope')
-        return _state(lightweight_receipts=(cfg.get('admission_profile')=='paper-editor.v4'
-                    and cfg.get('execution_policy',{}).get('allow_text_reviews') is True),
+        return _state(lightweight_receipts=(cfg.get('admission_profile') == 'paper-editor.v4' and reviews_enabled(cfg)),
                     confirmation='explicit_current_drive_user_reply_required_before_source_edit')
     if name in DISCOVERY_TOOLS:
         return _state(reason='metadata_discovery')
@@ -271,8 +356,10 @@ def _tool_state(cfg, name, args):
         targets = cfg.get('execution_policy', {}).get('tex_targets', {})
         if not targets and not cfg.get('chapter_workflow'):
             return _state('not_configured', 'trusted_manuscript_targets_not_configured')
-        return _state(targets=[{'name': key, 'tex_path': value['tex_path']}
-                               for key, value in sorted(targets.items())])
+        return _state(targets=[{'name': key, 'tex_path': value['tex_path'],
+                               **({'language': value['language']} if 'language' in value else {})}
+                               for key, value in sorted(targets.items())],
+                      dynamic_candidates=_candidate_registration(cfg, targets))
     if name == 'paper_edit_files':
         kinds = cfg.get('allowed_edit_kinds', sorted(EDIT_KINDS))
         if not _writable(cfg) or not kinds:
@@ -365,13 +452,29 @@ def _tool_state(cfg, name, args):
         return _state(reason='local_publisher_metadata_reads_checked_on_call',
                       metadata_only=True, arbitrary_accessible_ids=True, max_file_ids=20,
                       grants_write_permission=False)
+    if name == DESKTOP_TOOL:
+        if not cfg.get('drive_desktop'):
+            return _state('not_configured', 'project_drive_desktop_folder_not_bound')
+        if not reviews_enabled(cfg):
+            return _state('permission_denied', 'single_pdf_review_not_enabled')
+        return _state(reason='controlled_build_and_windows_destination_verified_on_call',
+                      **cfg['drive_desktop'], cloud_verification='google_drive_connector',
+                      version_only_client={'tool':'paper_publish_to_drive',
+                          'version':'paper-desktop://<build_id>/<pdf_sha256>/<en|zh>/<version>'})
     if name == 'paper_publish_to_drive':
-        if not cfg.get('drive_oauth_file') or not cfg.get('drive_folder_id'):
+        publisher = bool(cfg.get('drive_oauth_file') and cfg.get('drive_folder_id'))
+        selector = desktop_version_request(args)
+        if not selector and not publisher and ('drive_desktop' not in cfg or args.get('transport') == 'publisher' or 'version' in args):
             return _state('not_configured', 'project_drive_publisher_not_configured')
-        return _state(reason='source_bound_pdf_or_immutable_version_and_remote_identity_checked_on_call',
-                      review_pdf_sources=['marked_text_review','controlled_tex_review'],
-                      single_review_pdf=(cfg.get('admission_profile') == 'paper-editor.v4'
-                                         and cfg.get('execution_policy', {}).get('allow_text_reviews') is True))
+        if selector or (('review_pdf' in args or not publisher) and review_transport(cfg, args) == 'drive_desktop'):
+            desktop = tool_capability(cfg, DESKTOP_TOOL)
+            if desktop['status'] != 'available':
+                return _state(desktop['status'], desktop['reason'])
+        return _state(reason='source_and_destination_checked_on_call',
+                      review_pdf_sources=(['marked_text_review','controlled_tex_review'] if cfg.get('admission_profile') == 'paper-editor.v4'
+                                          else ['controlled_tex_review']),
+                      single_review_pdf=reviews_enabled(cfg), primary_review_transport=review_transport(cfg, {}),
+                      publisher_configured=publisher)
     if name == 'paper_manuscript_build':
         if not cfg.get('manuscript_roots'):
             return _state('not_configured', 'managed_manuscript_roots_not_configured')
@@ -393,12 +496,43 @@ def _tool_state(cfg, name, args):
         if args.get('action') == 'copy_to_candidate' and not _writable(cfg):
             return _state('permission_denied', 'no_candidate_materialization_scope')
         return _state(reason='immutable_artifact_identity_checked_on_call')
+    if name == ARTIFACT_TRANSFER:
+        if DESKTOP_TOOL not in admitted_tool_names(cfg):
+            return _state('permission_denied', 'desktop_transport_not_admitted')
+        if not cfg.get('drive_desktop'):
+            return _state('not_configured', 'project_drive_desktop_not_bound')
+        admitted = admitted_tool_names(cfg)
+        from paper_studio.drive.artifact_transfer import candidate_directories, configured_candidate_directories
+        dest = candidate_directories(cfg)
+        configured_dest = configured_candidate_directories(cfg)
+        inspected = _state(reason='drivefs_root_ancestry_file_id_and_sha256_checked_on_call')
+        imported = inspected
+        if 'paper_edit_files' not in admitted or 'create' not in cfg.get('allowed_edit_kinds', EDIT_KINDS):
+            imported = _state('permission_denied', 'candidate_creation_not_admitted')
+        elif not dest:
+            imported = _state('not_configured', 'no_writable_figure_candidate_root')
+        exported = (_state(reason='bound_candidate_or_completed_build_identity_checked_on_call')
+                    if 'paper_build_artifact' in admitted else _state('permission_denied', 'artifact_access_not_admitted'))
+        actions = {'inspect':inspected,'import':imported,'export':exported}
+        return {**actions.get(args.get('action'), inspected), 'actions':actions, 'candidate_directories':dest,
+                'project_folder_id':cfg['drive_desktop']['project_folder_id'],
+                'explicit_candidates_component_required':not bool(configured_dest),
+                'explicit_candidates_component_scopes':dest,
+                'configured_candidate_directories':configured_dest,
+                'candidate_directory_rule':'Use the configured dedicated roots directly; other figure/review scopes require a candidates component. Writable and readonly checks apply to every path.',
+                'publication_verification':'read_same_file_id_and_parent_then_compare_all_cloud_bytes',
+                'compatibility':{'tool':'paper_pptx_edit','action':'export','field':'program.desktop_transfer',
+                                 'status':'available' if 'paper_pptx_edit' in admitted else 'permission_denied'}}
     if name == 'paper_figure_build':
-        engines = {'python': _state(), 'svg': _state(), 'tikz': _state(),
+        engines = {'python': _state(), 'svg': _state(), 'tikz': _state(), 'pptx': _state(),
                    'matlab': _state('unsupported', 'matlab_execution_adapter_not_implemented')}
         engine = args.get('engine')
         return {**engines.get(engine, _state(reason='configured_figure_engines')),
-                'engines': engines}
+                'engines': engines, 'python_input':'PAPER_INPUT_DIR', 'python_output':'PAPER_OUTPUT_DIR',
+                'scientific_dependencies':['python-pptx','numpy','matplotlib','scipy','pandas','lxml'],
+                'outputs':['pptx','pdf','svg','png','json','csv','py','tex'],
+                'isolation':'offline_read_only_snapshot', 'runtime_identity':'recorded_in_figure_manifest',
+                'failure_log':{'tool':'paper_build_status','full_log_cursor':'figure_log_offset','cached_schema':'tail_lines'}}
     if name == 'paper_tex_build_submit':
         policy = cfg.get('execution_policy', {})
         managed = cfg.get('manuscript_roots', [])
@@ -420,6 +554,11 @@ def _tool_state(cfg, name, args):
     if name == 'paper_pptx_edit':
         rendered = _state() if cfg.get('windows_render') is True else _state('not_configured', 'windows_powerpoint_render_not_enabled')
         candidate_directories = _pptx_candidate_directories(cfg)
+        modes = cfg.get('allowed_edit_kinds', EDIT_KINDS)
+        editable = (_state() if _writable(cfg) and 'edit' in modes else
+                    _state('permission_denied','project_native_edit_not_authorized'))
+        creatable = (_state() if _writable(cfg) and 'create' in modes else
+                     _state('permission_denied','project_native_creation_not_authorized'))
         imported = (_state(reason='exact_pptx_id_and_publisher_project_ancestry_checked_on_call',
                            configured_review_root_id=cfg['drive_folder_id'],
                            project_folder_name=cfg['project_id'],
@@ -430,8 +569,16 @@ def _tool_state(cfg, name, args):
             imported = _state('permission_denied', 'project_create_not_authorized')
         elif not candidate_directories:
             imported = _state('not_configured', 'new_pptx_candidate_directory_not_authorized')
-        return {**(imported if args.get('action') == 'import_drive' else _state()),
-                'actions': {'create_edit_export': _state(), 'windows_render': rendered, 'import_drive': imported}}
+        return {**({'import_drive':imported,'create':creatable,'edit':editable}.get(args.get('action'),_state())),
+                'actions': {'create_edit_export': _state(), 'create':creatable,'edit':editable,'export':_state(), 'windows_render': rendered, 'import_drive': imported,
+                            'editable_math_rich_text': {**editable, 'operation':'math_text',
+                                'identity':['slide_id','shape_id','ancestor_ids'],'representation':'DrawingML text runs',
+                                'office_math_equation':False, 'features':['multiple paragraphs','font','Greek','baseline','combining hat']},
+                            'desktop_transfer':tool_capability(cfg, ARTIFACT_TRANSFER),
+                            'visual_calibration': {**rendered, 'backend': 'Windows Microsoft PowerPoint',
+                                                   'options': 'program.render', 'stable_target': ['slide','shape_id','ancestor_ids'],
+                                                   'outputs': ['editable_pptx','selected_png','selected_pdf','overlay','difference','SSIM','RGB_MAE','RGB_RMSE','ROI','outside_regions'],
+                                                   'comparison_requires': ['reference_path','reference_sha256']}}}
     return _state(reason='project_scope_checked_on_call')
 
 
@@ -447,14 +594,45 @@ def tool_capability(cfg, name, args=None):
 
 
 def describe_capabilities(cfg):
-    tools = [tool_capability(cfg, name) for name in sorted(BY_NAME)]
+    if cfg.get('admission_profile') == RESEARCH_PROFILE:
+        names = admitted_tool_names(cfg)
+    else:
+        names = frozenset(BY_NAME) if cfg.get('research_project') is not None else frozenset(BY_NAME) - RESEARCH_TOOLS
+    if not cfg.get('codex_sessions'):
+        names = names - CODEX_TOOLS
+    from paper_studio.drive.review_standard import describe as review_delivery
+    tools = [tool_capability(cfg, name) for name in sorted(names)]
+    if cfg.get('research_project') is not None:
+        from paper_studio.research.config import describe
+        grant = {'research_project': describe(cfg)}
+    else:
+        grant = {}
+    grant['review_delivery'] = review_delivery(cfg)
+    from paper_studio.writing_route import describe as writing_workflow
+    grant['writing_workflow'] = writing_workflow(cfg, tools=tools)
+    if cfg.get('codex_sessions'):
+        from paper_studio.gateway.codex_sessions import describe as describe_sessions
+        grant['codex_sessions'] = describe_sessions(cfg)
+    if cfg.get('server_read'):
+        from paper_studio.research.server_surface import discovery
+        grant['server_read'] = discovery(cfg)
+    if cfg.get('admission_profile') == RESEARCH_PROFILE:
+        from paper_studio.binding.lifecycle import describe_binding
+        return {**grant, 'schema': SCHEMA, 'project_id': cfg['project_id'],
+                'project_root': cfg['project_root'], 'config_revision': cfg.get('_config_revision'),
+                'gateway_version': __version__, 'binding': describe_binding(cfg),
+                'chat_file_delivery': cfg.get('chat_file_delivery', 'native'),
+                'verification': 'configuration_only', 'tools': tools,
+                'available_tools': [row['name'] for row in tools if row['status'] == 'available'],
+                'admission': {'profile': RESEARCH_PROFILE,
+                              'explicit_tool_ceiling': 'admitted_tools' in cfg}}
     release = cfg.get('release', {})
     safe_release = ({key: release[key] for key in ['version', 'release_id', 'source_sha256', 'manifest_sha256', 'git_commit']
                      if key in release} if isinstance(release, dict) else {})
     read_scope = cfg.get('zotero_readonly', {})
     references = (cfg.get('zotero_write') or {}).get('references', {})
     credential_refs = cfg.get('credentials', {})
-    return {'schema': SCHEMA, 'project_id': cfg['project_id'],
+    return {**grant, 'schema': SCHEMA, 'project_id': cfg['project_id'],
             'chat_file_delivery': cfg.get('chat_file_delivery', 'native'),
             'instance_id': cfg.get('instance_id'), 'client_id': cfg.get('client_id'),
             'native_project': cfg.get('native_project'), 'native_artifact_project': cfg.get('native_artifact_project'),

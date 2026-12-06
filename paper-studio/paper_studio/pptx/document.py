@@ -1,7 +1,10 @@
 """Bounded native OOXML tree editing. No shell, COM, network, or user code.
 
 Targets: {slide: 1, shape: 'unique name', path: 'p:spPr/a:xfrm/a:off'}
-or {slide: 1, shape_id: '7', path: ...} or {part: 'ppt/...xml', path: ...}.
+or {slide: 1, shape_id: '7', ancestor_ids: ['2', '5'], path: ...}.
+The optional ancestor_ids assert the outermost-to-innermost group chain before
+editing a nested object. An empty list asserts a top-level object.
+Part targets use {part: 'ppt/...xml', path: ...}.
 Paths contain QName steps and optional ZERO-BASED same-name child indices;
 empty/'.' selects the target itself. A leading root step is also supported.
 Operations: set(attrs/text), insert(xml,index), replace(xml), delete,
@@ -28,6 +31,8 @@ import zipfile
 
 from PIL import Image
 
+from .math_text import validate_math_text, apply_math_text
+
 P = 'http://schemas.openxmlformats.org/presentationml/2006/main'
 A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -40,12 +45,14 @@ MAX_PROGRAM = 8 * 1024 * 1024  # File-backed requests; transport has a lower cap
 MAX_PACKAGE = 64 * 1024 * 1024
 MAX_EXPANDED = 128 * 1024 * 1024
 MAX_ENTRIES = 3000
-# Added in Paper Studio after the original snapshot: bound DOM amplification before
+# Added in Paper Studio after the V6 snapshot: bound DOM amplification before
 # minidom allocates nodes. Shared package accounting includes embedded XLSX.
 MAX_XML_BYTES = 8 * 1024 * 1024
 MAX_XML_NODES = 50_000
+MAX_DRAWING_XML_BYTES = 16 * 1024 * 1024
+MAX_DRAWING_XML_NODES = 2_000_000
 MAX_XML_DEPTH = 128
-MAX_PACKAGE_XML_NODES = 200_000
+MAX_PACKAGE_XML_NODES = 2_500_000
 QNAME = r'[A-Za-z_][A-Za-z0-9_.-]*(?::[A-Za-z_][A-Za-z0-9_.-]*)?'
 STEP = re.compile(r'('+QNAME+r')(?:\[([0-9]+)\])?\Z')
 NAME = re.compile(QNAME+r'\Z')
@@ -82,7 +89,7 @@ def _part_name(name):
     return name
 
 
-def _xml_preflight(raw, budget=None):
+def _xml_preflight(raw, budget=None, *, drawing=False):
     """Allocation-light XML pass before DOM creation, with shared node limits.
 
     Charge elements, two nodes per attribute (Attr plus value Text), text runs,
@@ -91,8 +98,10 @@ def _xml_preflight(raw, budget=None):
     """
     if isinstance(raw, str):
         raw = raw.encode('utf-8')
-    if len(raw) > MAX_XML_BYTES:
-        raise ValueError('XML part exceeds 8 MiB byte budget')
+    byte_limit = MAX_DRAWING_XML_BYTES if drawing else MAX_XML_BYTES
+    node_limit = MAX_DRAWING_XML_NODES if drawing else MAX_XML_NODES
+    if len(raw) > byte_limit:
+        raise ValueError('XML part exceeds its bounded byte budget')
     # Detect declarations after UTF-16/32 NUL removal as well as UTF-8.
     scan = raw.replace(b'\x00', b'').upper()
     if b'<!DOCTYPE' in scan or b'<!ENTITY' in scan:
@@ -106,10 +115,10 @@ def _xml_preflight(raw, budget=None):
     def charge(amount):
         nonlocal count
         count += amount
-        if count > MAX_XML_NODES:
-            raise ValueError('XML part exceeds 50000-node budget')
+        if count > node_limit:
+            raise ValueError('XML part exceeds its bounded node budget')
         if package_nodes + count > MAX_PACKAGE_XML_NODES:
-            raise ValueError('Package exceeds 200000 XML-node budget')
+            raise ValueError('Package exceeds 2500000 XML-node budget')
 
     def start(name, attrs):
         nonlocal depth, max_depth, in_text
@@ -162,8 +171,29 @@ def _xml_preflight(raw, budget=None):
     return {'bytes': len(raw), 'nodes': count, 'depth': max_depth}
 
 
-def _parse(raw, budget=None):
-    _xml_preflight(raw, budget)
+def _native_slide_root(raw):
+    """A slide filename alone cannot opt arbitrary XML into the drawing budget."""
+    result = False
+    parser = expat.ParserCreate(namespace_separator='}')
+    def first(name, attrs):
+        nonlocal result
+        result = name == P+'}sld'
+        raise StopIteration
+    def stop(*args):
+        raise StopIteration
+    parser.StartElementHandler = first
+    parser.StartDoctypeDeclHandler = stop
+    parser.ExternalEntityRefHandler = stop
+    try:
+        parser.Parse(raw, True)
+    except (StopIteration, expat.ExpatError):
+        pass
+    return result
+
+
+def _parse(raw, budget=None, *, drawing=False):
+    drawing = drawing and _native_slide_root(raw)
+    _xml_preflight(raw, budget, drawing=drawing)
     if isinstance(raw, str):
         raw = raw.encode('utf-8')
     try:
@@ -383,7 +413,8 @@ def _validate_parts(parts, budget=None, workbook=False):
             raise ValueError('Embedded XLSX may contain only basic static workbook parts')
         suffix = _suffix(name)
         if suffix in ('.xml', '.rels'):
-            docs[name] = _parse(raw, budget)
+            drawing = not workbook and re.fullmatch(r'ppt/slides/slide[1-9][0-9]*\.xml', name) is not None
+            docs[name] = _parse(raw, budget, drawing=drawing)
         elif suffix in IMAGE_TYPES:
             _image_dimensions(raw, suffix)
         elif suffix == '.xlsx' and not workbook:
@@ -391,6 +422,9 @@ def _validate_parts(parts, budget=None, workbook=False):
             _validate_parts(nested, budget, workbook=True)
         elif suffix == '.fntdata' and not workbook:
             _embedded_font(name, raw)
+        elif not workbook and re.fullmatch(r'ppt/printerSettings/printerSettings[1-9][0-9]*\.bin', name):
+            if not 1 <= len(raw) <= 1024*1024:
+                raise ValueError('Printer settings exceed the bounded opaque metadata budget')
         else:
             raise ValueError('Unsupported package asset: '+name)
     types = _content_types(parts, docs)
@@ -398,6 +432,8 @@ def _validate_parts(parts, budget=None, workbook=False):
         suffix = _suffix(name)
         if suffix in IMAGE_TYPES and value != IMAGE_TYPES[suffix]:
             raise ValueError('Image content type disagrees with extension')
+        if suffix == '.bin' and value != 'application/vnd.openxmlformats-officedocument.presentationml.printerSettings':
+            raise ValueError('Printer settings content type disagrees with its native metadata path')
         if suffix == '.xlsx' and value != XLSX_TYPE:
             raise ValueError('Embedded workbook content type must be static XLSX')
         if suffix == '.fntdata' and value != 'application/x-fontdata':
@@ -542,8 +578,8 @@ def _slide_names(docs, relationships):
     return result
 
 
-def read_package(path):
-    """Read and safely validate a PPTX, including static embedded XLSX assets."""
+def _read_components(path):
+    """Validate once; callers own the returned DOMs and must unlink them."""
     path = Path(path)
     if path.suffix.lower() != '.pptx' or path.is_symlink() or not path.is_file():
         raise ValueError('Input must be an ordinary .pptx file')
@@ -552,7 +588,17 @@ def read_package(path):
     raw = path.read_bytes()
     budget = {'entries': 0, 'expanded': 0}
     parts = _unzip(raw, budget)
-    _validate_parts(parts, budget)
+    docs, relationships, types = _validate_parts(parts, budget)
+    return raw, parts, docs, relationships, types
+
+
+def read_package(path):
+    """Read and safely validate a PPTX, including static embedded XLSX assets."""
+    raw, parts, docs, _, _ = _read_components(path)
+    # minidom nodes contain parent cycles. Release validated trees before a reader
+    # builds its own inventory or an editor starts a second bounded parse.
+    for doc in docs.values():
+        doc.unlink()
     return raw, parts
 
 
@@ -566,11 +612,17 @@ def _target_schema(target):
         if not target['part'].endswith(('.xml', '.rels')):
             raise ValueError('Tree targets must name XML or .rels parts')
     else:
-        if not set(target) <= {'slide', 'shape', 'shape_id', 'path'} or type(target.get('slide')) is not int or not 1 <= target['slide'] <= 20:
+        if not set(target) <= {'slide', 'shape', 'shape_id', 'ancestor_ids', 'path'} or type(target.get('slide')) is not int or not 1 <= target['slide'] <= 20:
             raise ValueError('Shape target requires slide 1..20')
         selectors = [k for k in ('shape', 'shape_id') if k in target]
         if len(selectors) != 1 or not isinstance(target[selectors[0]], str) or not 1 <= len(target[selectors[0]]) <= 1024:
             raise ValueError('Supply exactly one nonempty shape or shape_id')
+        if 'ancestor_ids' in target:
+            ancestors = target['ancestor_ids']
+            if (not isinstance(ancestors, list) or len(ancestors) > 64
+                    or any(not isinstance(v, str) or not re.fullmatch(r'[0-9]+', v)
+                           or int(v) > 0xFFFFFFFF for v in ancestors)):
+                raise ValueError('ancestor_ids must be an ordered list of native group IDs')
     path = target.get('path', '')
     if not isinstance(path, str) or len(path) > 4096:
         raise ValueError('Invalid native element path')
@@ -596,6 +648,7 @@ def validate_program(program):
     schemas = {'set': {'op','target','attrs','text'}, 'insert': {'op','target','xml','index'},
                'replace': {'op','target','xml'}, 'delete': {'op','target'},
                'move': {'op','target','destination','index'}, 'text': {'op','target','text'},
+               'math_text': {'op','target','paragraphs','paragraph_index'},
                'part_data': {'op','action','part','xml','data_base64','content_type'}}
     for operation in operations:
         if not isinstance(operation, dict) or not isinstance(operation.get('op'),str) or operation['op'] not in schemas or not set(operation) <= schemas[operation['op']]:
@@ -631,6 +684,8 @@ def validate_program(program):
                     raise ValueError('Invalid content_type')
             continue
         _target_schema(operation.get('target'))
+        if op == 'math_text':
+            validate_math_text(operation)
         if op == 'move':
             _target_schema(operation.get('destination'))
         if 'index' in operation and (type(operation['index']) is not int or not 0 <= operation['index'] <= 100000):
@@ -694,7 +749,7 @@ def _find_path(root, path):
     return node
 
 
-def _select(target, docs, relationships):
+def _select(target, docs, relationships, *, native_only=False):
     if 'part' in target:
         part = target['part']
         if part not in docs:
@@ -710,6 +765,23 @@ def _select(target, docs, relationships):
         if len(matches) != 1:
             raise ValueError('Shape selector must match exactly one object')
         root = matches[0]
+        if native_only and (root.localName == 'pic' or root.getElementsByTagNameNS(A, 'blip')):
+            raise ValueError('Calibration cannot promote a picture or raster-filled object to a slide overlay')
+        if 'ancestor_ids' in target:
+            ancestors = []
+            parent = root.parentNode
+            while parent is not None:
+                if parent.nodeType == Node.ELEMENT_NODE and parent.namespaceURI == P and parent.localName == 'grpSp':
+                    properties = next((n for n in _elements(parent)
+                                       if n.namespaceURI == P and n.localName == 'nvGrpSpPr'), None)
+                    identity = next((n for n in _elements(properties)
+                                     if n.namespaceURI == P and n.localName == 'cNvPr'), None) if properties is not None else None
+                    if identity is None:
+                        raise ValueError('Ancestor group lacks its native ID')
+                    ancestors.append(identity.getAttribute('id'))
+                parent = parent.parentNode
+            if list(reversed(ancestors)) != target['ancestor_ids']:
+                raise ValueError('Selected shape no longer has the expected ancestor_ids')
     return part, _find_path(root, target.get('path', ''))
 
 
@@ -795,7 +867,7 @@ def _override(docs, part, content_type):
         root.appendChild(node)
 
 
-def apply_program(input_path, output_path, program):
+def apply_program(input_path, output_path, program, *, native_only=False):
     """Apply generic operations atomically to a NEW candidate; source unchanged."""
     validation = validate_program(program)
     input_path, output_path = Path(input_path), Path(output_path)
@@ -803,9 +875,8 @@ def apply_program(input_path, output_path, program):
         raise ValueError('Output must be a fresh absolute .pptx path')
     if output_path.resolve() == input_path.resolve():
         raise ValueError('Source must never be overwritten')
-    original_raw, original = read_package(input_path)
+    original_raw, original, docs, relationships, types = _read_components(input_path)
     parts = dict(original)
-    docs, relationships, types = _validate_parts(parts)
     dirty, changes = set(), []
     for index, operation in enumerate(program['operations']):
         op = operation['op']
@@ -844,7 +915,7 @@ def apply_program(input_path, output_path, program):
             if part != '[Content_Types].xml':
                 dirty.add('[Content_Types].xml')
         else:
-            part, node = _select(operation['target'], docs, relationships)
+            part, node = _select(operation['target'], docs, relationships, native_only=native_only)
             before = node.toxml(encoding='utf-8')
             record.update({'part': part, 'target': copy.deepcopy(operation['target']),
                            'element': node.tagName, 'resolved_path':_node_path(node), 'before_sha256': _sha(before)})
@@ -886,6 +957,8 @@ def apply_program(input_path, output_path, program):
                 record['after_location'] = {'part':destination_part,'parent_path':_node_path(node.parentNode),'element_index':_elements(node.parentNode).index(node)}
             elif op == 'text':
                 _shape_text(node, operation['text'])
+            elif op == 'math_text':
+                record['mathematical_text'] = apply_math_text(node, operation)
             record['after_sha256'] = _sha(node.toxml(encoding='utf-8')) if node is not None else None
             record['actual_change'] = ((previous_location != (destination_part,_node_path(node.parentNode),_elements(node.parentNode).index(node))) if op == 'move' else record['before_sha256'] != record['after_sha256'])
             dirty.add(part)
@@ -902,7 +975,13 @@ def apply_program(input_path, output_path, program):
             parts[part] = _serialize(docs[part])
     if len(parts) > MAX_ENTRIES or sum(map(len,parts.values())) > MAX_EXPANDED:
         raise ValueError('Candidate exceeds package expansion budget')
-    _validate_parts(parts)
+    # Editing trees have been serialized. Releasing them before validation keeps
+    # the accepted drawing budget from requiring two complete DOMs at once.
+    for doc in docs.values():
+        doc.unlink()
+    verified_docs, _, _ = _validate_parts(parts)
+    for doc in verified_docs.values():
+        doc.unlink()
     if parts == original:
         candidate = original_raw
     else:

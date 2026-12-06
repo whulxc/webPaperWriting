@@ -5,7 +5,7 @@ body:
     id: version
     attributes:
       label: Release, Python, and operating system
-      placeholder: V0.8.1, Python 3.12, OS and architecture
+      placeholder: V2.0.0, Python 3.12, OS and architecture
     validations:
       required: true
   - type: textarea

@@ -146,6 +146,60 @@ def _text(node, typ):
     return "\n".join(lines)
 
 
+
+def _frame(xfrm):
+    """Native transform in the parent's coordinate system; bbox_mm is slide space."""
+    if xfrm is None:
+        return None
+    off, ext = xfrm.find("a:off", NS), xfrm.find("a:ext", NS)
+    result = {"rotation_degrees": float(xfrm.get("rot", 0))/60000,
+              "flip_horizontal": xfrm.get("flipH") in ("1", "true"),
+              "flip_vertical": xfrm.get("flipV") in ("1", "true")}
+    if off is not None and ext is not None:
+        result["parent_coordinate_mm"] = [float(n.get(k, 0))/EMU_PER_MM
+                                          for n, k in ((off, "x"), (off, "y"), (ext, "cx"), (ext, "cy"))]
+    for tag in ("chOff", "chExt"):
+        node = xfrm.find("a:"+tag, NS)
+        if node is not None:
+            result[tag] = dict(node.attrib)
+    return result
+
+
+def _fill(node, typ):
+    properties = node.find("p:grpSpPr" if typ == "grpSp" else "p:spPr", NS)
+    if properties is None:
+        return None
+    names = {"noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"}
+    fill = next((child for child in properties if _local(child.tag) in names), None)
+    return _xml_tree(fill) if fill is not None else None
+
+
+def _text_format(node):
+    """Explicit local properties, including per-run fonts and colour transforms."""
+    body = node.find("p:txBody", NS)
+    if body is None:
+        return None
+    paragraphs = []
+    for paragraph in body.findall("a:p", NS):
+        properties = paragraph.find("a:pPr", NS)
+        end = paragraph.find("a:endParaRPr", NS)
+        runs = []
+        for run in paragraph:
+            kind = _local(run.tag)
+            if kind in ("r", "fld", "br"):
+                props = run.find("a:rPr", NS)
+                runs.append({"kind": kind, "text": "".join(n.text or "" for n in run.findall("a:t", NS)),
+                             "properties": _xml_tree(props) if props is not None else None})
+        paragraphs.append({"properties": _xml_tree(properties) if properties is not None else None,
+                           "runs": runs, "end_properties": _xml_tree(end) if end is not None else None})
+    props = body.find("a:bodyPr", NS)
+    styles = body.find("a:lstStyle", NS)
+    return {"source": "explicit_local_ooxml",
+            "body_properties": _xml_tree(props) if props is not None else None,
+            "list_style": _xml_tree(styles) if styles is not None else None,
+            "paragraphs": paragraphs}
+
+
 def _walk(container, part, data, rels, parent=IDENTITY, ancestors=(), address=()):
     for index, node in enumerate(container):
         typ = _local(node.tag)
@@ -180,6 +234,8 @@ def _walk(container, part, data, rels, parent=IDENTITY, ancestors=(), address=()
                   "text": _text(node, typ), "bbox_mm": bbox,
                   "transform": _xml_tree(xfrm) if xfrm is not None else None,
                   "slide_matrix_emu": list(transform), "geometry": geometry,
+                  "local_frame": _frame(xfrm), "fill": _fill(node, typ),
+                  "text_format": _text_format(node),
                   "line": _xml_tree(line) if line is not None else None}
         if line is not None:
             record["line_style"] = {"attributes": dict(line.attrib)}
@@ -216,6 +272,11 @@ def _walk(container, part, data, rels, parent=IDENTITY, ancestors=(), address=()
 def inspect_deck(path):
     """Return a complete immutable-source inventory in presentation slide order."""
     raw, data = _package(path)
+    return inspect_validated_package(path, raw, data)
+
+
+def inspect_validated_package(path, raw, data):
+    """Internal fast path for bytes and parts from the existing package gate."""
     presentation = ET.fromstring(data["ppt/presentation.xml"])
     rels = _rels(data, "ppt/presentation.xml")
     slide_refs = presentation.findall("p:sldIdLst/p:sldId", NS)
@@ -232,8 +293,14 @@ def inspect_deck(path):
         if tree is None:
             raise ValueError("Missing slide shape tree")
         objects = list(_walk(tree, part, data, _rels(data, part)))
+        for obj in objects:
+            obj["slide_id"] = ref.get("id")
+            obj["stable_id"] = f"slide:{index}/shape:{obj['id']}"
+            obj["ancestor_ids"] = [ancestor["id"] for ancestor in obj["ancestors"]]
+            obj["edit_target"] = {"slide": index, "shape_id": obj["id"],
+                                  "ancestor_ids": obj["ancestor_ids"]}
         counts = dict(Counter(o["type"] for o in objects))
-        slides.append({"slide": index, "part": part, "part_sha256": _sha(data[part]),
+        slides.append({"slide": index, "slide_id": ref.get("id"), "part": part, "part_sha256": _sha(data[part]),
                        "object_count": len(objects), "leaf_object_count": sum(o["type"] != "grpSp" for o in objects),
                        "counts_by_type": counts, "text_object_count": sum(bool(o["text"]) for o in objects),
                        "custom_geometry_count": sum(o["geometry"]["kind"] == "custom" for o in objects),
@@ -273,12 +340,14 @@ def page_slide_inventory(inventory, slide, offset=0, limit=25, include_geometry=
             "next_offset": end if end < source["object_count"] else None, "objects": records}
 
 
-def inspect_shape(inventory, slide, *, shape_key=None, shape_name=None):
-    """Select by structural key or exact UNIQUE name; ambiguous names fail."""
-    if (shape_key is None) == (shape_name is None):
-        raise ValueError("Supply exactly one of shape_key or shape_name")
-    matches = [o for o in _slide(inventory, slide)["objects"]
-               if (o["key"] == shape_key if shape_key is not None else o["name"] == shape_name)]
+def inspect_shape(inventory, slide, *, shape_key=None, shape_name=None, shape_id=None):
+    """Select by structural key, native ID or exact unique name."""
+    selectors = [("key", shape_key), ("name", shape_name), ("id", shape_id)]
+    provided = [(key, value) for key, value in selectors if value is not None]
+    if len(provided) != 1:
+        raise ValueError("Supply exactly one of shape_key, shape_name or shape_id")
+    field, value = provided[0]
+    matches = [o for o in _slide(inventory, slide)["objects"] if o[field] == str(value)]
     if len(matches) != 1:
         raise ValueError("Selection must match exactly one object")
     return copy.deepcopy(matches[0])

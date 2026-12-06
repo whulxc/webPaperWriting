@@ -1,6 +1,6 @@
 # 任务模式与成果粒度
 
-按本轮用户实际意图选择最小充分工作范围；不要把单段润色升级成重写整个工程。
+按本轮用户实际意图选择最小充分工作范围。科研论文写作模式每轮先执行[统一联合技能与证据接续协议](scientific-writing-protocol.md)，使用 Nature Writing、Academic Phrasebank 对应章节及 Anti-Defensive Writing；图件、图表排版和图注叠加 Nature Figure 与 Figure Panel Provenance。用户可直接说“继续写论文”“修改摘要”“润色引言”或“优化图3”，按当前稿件与本轮范围接续。
 
 ## TARGET_READ（已知版本、语言、角色或图号的只读取件）
 
@@ -50,7 +50,7 @@
 1. 先核验父稿、当前源、版本和作者锁定内容。
 2. 按 full-workflow.md 执行 RESEARCH_PREFLIGHT 和 EVIDENCE_AUDIT。
 3. 生成或更新 WRITING_BRIEF.md，先交修订蓝图和证据缺口。
-4. 依据本包的 Brief 和编辑规则完成结构与图件设计，外部技能可按需辅助，作者确认重大科学取舍后再写入。
+4. 联合 Nature Writing、Phrasebank 对应章节和 Anti-Defensive Writing 设计结构与文字；图件与图注叠加 Nature Figure 和 Figure Panel Provenance，作者确认重大科学取舍后再写入。
 5. 由 webPaperWriting 和所选项目连接执行受控 TeX 修改、构建、审阅和 Drive 交付。
 6. 保留旧版本和真实差异。未授权的正式版本晋级不自动执行。
 
@@ -60,10 +60,9 @@
 
 1. 只从 PaperWriting 索引和真实来源提取科研事实，不把历史草稿当真值。
 2. 完成 RESEARCH_PREFLIGHT，默认记录三篇分别用于科学主线、实验叙事和图件设计的参考论文。
-3. 依据 Brief 设计论文、章节、图件、段落和关键句的蓝图。
-4. 依据本包图件要求设计可编辑科学图件，定量图关联真实数据或冻结结果。
+3. 由 Nature Writing 设计 Paper、Section、Figure、Paragraph 和 Sentence 五级蓝图。
+4. 由 Nature Figure 设计可编辑科学图件，定量图关联真实数据或冻结结果。
 5. 建立独立论文身份时不替换其他论文的正式版本。
 6. 构建、审阅、Drive 交付和版本回执均按真实工具和授权执行。
 
 REVISION 和 REBUILD 都必须在写作前标出已验证结果、作者决定、历史草稿和待验证主张。它们是完整流程标签，不改变现有 SECTION_EDIT、FIGURE_EDIT、REFERENCE_EDIT、PDF_REVIEW 和 ANNOTATED_PDF_REVISION 的快速入口。
-

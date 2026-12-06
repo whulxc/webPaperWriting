@@ -1,7 +1,5 @@
 # 带批注 PDF 的 SCI 论文返修流程
 
-本文中的 Drive 路线适用于已配置且选择该渠道的项目。无 Drive 的项目可继续本地工作，并按[文件交付策略](file-delivery-policy.md)使用实际可用且获准的 MCP 文件接收。`drive_links_only` 只在连接明确返回该设置时生效。
-
 ## 输入与版本定位
 
 项目使用 Drive 批注时，先按已核文件 ID 和展示或发布回执，由项目连接原生 `paper_review_comments` 读取评论及回复；PDF 内嵌批注通过 Runner 的 PDF 工具解析；Chat 需要视觉定位时，通过 Drive 连接器按该 PDF 或已核页预览 ID 查看。处理意见和修改 TeX/图源沿用原生编辑及构建。附件请求按[文件交付策略](file-delivery-policy.md)处理。

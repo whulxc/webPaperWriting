@@ -2,7 +2,7 @@
 
 本入口为本地 Codex 会话提供材料准备与交接流程。材料包括科研主线、方法实现、实验设置、可核结果、图表原始数据与可编辑图源、Zotero/BibTeX 和来源索引。Chat 端随包的反防御写作规则用于 [Chat 写作入口](chat-writing.md#普通-chat-的项目与写作风格)中的正文写作及返修。Codex 继续按材料交接任务整理证据。
 
-先读当前工程 AGENTS、PROJECT_MEMORY、已有 PROJECT/HANDOFF/STATE/路径映射，以及实际来源与冻结协议。材料解释依据当前项目规则、材料入口和任务范围，不因材料缺项启动训练、采集、调参、Bootstrap 或测速。
+先读当前工程 AGENTS、PROJECT_MEMORY、已有 PROJECT/HANDOFF/STATE/路径映射，以及实际来源与冻结协议。材料解释复用科研主入口当前交接阶段及写作技能，不因材料缺项启动训练、采集、调参、Bootstrap 或测速。
 
 ## 确定唯一写作根
 
@@ -19,12 +19,14 @@
 
 ## 初始化脚本的真实能力
 
-直接使用项目已有的官方模板与来源清单。选择共享规范库时，按[双库协作](dual-library.md)核对规范版本和成员哈希。`paper-bootstrap` 提供通用的项目骨架与材料索引初始化；已有论文沿唯一稿根接入。外部规范库的初始化器仅在实际存在、适配当前项目且获准时使用。
+尚未配置公共规范库时，使用当前安装包内的项目契约、模板和写作参考继续初始化，记录实际软件与技能版本。公共规范库作为项目可选配置，Drive 不可用时先完成本机材料整理与构建准备。
+
+项目选择公共规范库时，先核[双库协作](dual-library.md)的正式规范release与已核本地镜像，读取其中的 `LOCAL_PAPER_PROJECT.md`、模板清单和工具依赖。公共规范的 `init_paper_project.py` 提供模板/样式/检查脚本资源，WebCodex `paper_studio.bootstrap` 负责唯一PaperWriting、项目ID、契约和注册。公共包的通用新建示例不能在已有项目再创建竞争的PROJECT/PAPER_PROJECT或第二份权威稿库。采用本轮实际提供的适配器及其 `--help`，没有适配时只复制明确批准的模板资产，记录规范release和每项SHA，不擅自运行旧初始化器覆盖工程。
 
 在管理工程先核 CLI `--help`，使用已配置工具链，例如：
 
 ```bash
-paper-bootstrap --project-root /absolute/research-project --paper-root /absolute/research-project/PaperWriting --project-id verified-project-slug
+PYTHONPATH=paper-studio codex-toolchain run python --host wsl -- -m paper_studio.bootstrap --project-root /absolute/research-project --paper-root /absolute/research-project/PaperWriting --project-id verified-project-slug
 ```
 
 旧权威目录可显式传 `--paper-root`；`--manuscript-dir` 是实际论文相对目录，重复 `--source` 是原工程索引范围，`--tunnel-registry` 是实际清单。当前脚本会优先选择已有 PaperWrite，两种根并存时报错，故用户已选新根时必须显式传入，不能依赖默认推断。
@@ -44,3 +46,7 @@ paper-bootstrap --project-root /absolute/research-project --paper-root /absolute
 按 [Drive](drive-sync.md) 核实用户指定的语义项目名称、完整云路径、folder ID与parent；不默认以代码库名称作为论文名称。用户要求全文归档且已授权时完成真实PDF上传、缺项处理与读回，不能交一个索引便声称全文齐全。连接或云端局部失败不抹去本地已完成项。
 
 完成前必须执行 [Codex交付清单](codex-delivery.md)，向用户报告所有栏目及推荐Chat提示词，不只留下“待整理/待注册”的空建议。
+
+## 给 Chat 的最短交接
+
+材料整理交付沿[作者决定与双端接续](author-decisions-and-handoff.md)生成一段已填好的 Chat 提示。项目内保留完整来源、当前基稿、作者决定和实际连接状态。Chat 补料请求返回本 Codex 后，按原实验授权核版本对应并更新增量交接编号，避免重新覆盖整份稿库。

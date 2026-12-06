@@ -52,3 +52,65 @@ def test_builds_reject_unsupported_platform_before_touching_output(tmp_path, mon
     with pytest.raises(RuntimeError, match='Linux or WSL 2'):
         sandbox.run_sandbox(tmp_path / 'input', tmp_path / 'output', 'latex', {}, {})
     assert not (tmp_path / 'output').exists()
+
+
+def test_rebind_and_review_cli_help_load_without_posix_locking():
+    source = '''
+import builtins
+import sys
+original = builtins.__import__
+def guarded_import(name, *args, **kwargs):
+    if name == 'fcntl':
+        raise ImportError('synthetic non-POSIX import environment')
+    return original(name, *args, **kwargs)
+builtins.__import__ = guarded_import
+from management import paper_rebind, paper_review_display
+from paper_studio.binding import transaction
+from paper_studio.drive import target_display
+from paper_studio.security.policy import StudioError
+for command in (paper_rebind, paper_review_display):
+    sys.argv = ['fixture', '--help']
+    try:
+        command.main()
+    except SystemExit as error:
+        assert error.code == 0
+    else:
+        raise AssertionError('help did not exit')
+for operation in (
+    lambda: transaction.read('/synthetic/missing.json'),
+    lambda: transaction.state_locks(['/synthetic/new-state']).__enter__(),
+    lambda: target_display._locked_journal('/synthetic/new-journal.json').__enter__(),
+):
+    try:
+        operation()
+    except StudioError as error:
+        assert error.code == 'PLATFORM_UNSUPPORTED'
+    else:
+        raise AssertionError('protected operation unexpectedly available')
+'''
+    result = subprocess.run([sys.executable, '-B', '-c', source], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_rebind_and_delivery_refuse_missing_backend_before_creating_files(tmp_path, monkeypatch):
+    from paper_studio.binding import transaction
+    from paper_studio.drive import target_display
+    monkeypatch.setattr(policy, 'fcntl', None)
+    with pytest.raises(policy.StudioError) as caught:
+        with transaction.state_locks([str(tmp_path / 'rebind-state')]):
+            pytest.fail('lock unexpectedly acquired')
+    assert caught.value.code == 'PLATFORM_UNSUPPORTED'
+    with pytest.raises(policy.StudioError) as caught:
+        with target_display._locked_journal(tmp_path / 'display-state' / 'delivery.json'):
+            pytest.fail('journal unexpectedly acquired')
+    assert caught.value.code == 'PLATFORM_UNSUPPORTED'
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_runtime_release_writes_require_lock_backend_before_output(tmp_path, monkeypatch):
+    from management import paper_release
+    monkeypatch.setattr(paper_release, 'fcntl', None)
+    output = tmp_path / 'runtime-release'
+    with pytest.raises(RuntimeError, match='PLATFORM_UNSUPPORTED'):
+        paper_release.build_release(tmp_path / 'source', output)
+    assert not output.exists()

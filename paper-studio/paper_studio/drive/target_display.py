@@ -8,7 +8,10 @@ sharing. It is a local maintenance API, not an arbitrary-file Chat tool.
 from __future__ import annotations
 
 import contextlib
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import hashlib
 import json
 import mimetypes
@@ -19,7 +22,8 @@ import time
 import urllib.parse
 
 from paper_studio.drive import publisher
-from paper_studio.security.policy import StudioError, atomic_json, encoded, fail, no_links, project, safe_read, sha
+from paper_studio.drive.preview_link import verified_file_url
+from paper_studio.security.policy import StudioError, atomic_json, encoded, fail, no_links, project, safe_read, sha, require_posix_filesystem
 
 SCHEMA = 'paper-studio.target-display-receipt.v1'
 MAX_BYTES = 64 * 1024 * 1024
@@ -101,6 +105,30 @@ class ExactIdDrive(publisher.RecoveryDrive):
             raise
 
 
+class ProjectReviewDrive(ExactIdDrive):
+    """Use a configured project's existing ACL for ordinary review assets."""
+
+    owner_only_policy = False
+
+    def private(self, file_id):
+        metadata = self.metadata(file_id)
+        self.verify_upload_access(metadata, file_id)
+        return metadata
+
+    def verify_upload_access(self, metadata, file_id):
+        permissions = metadata.get('permissions')
+        _need(isinstance(permissions, list) and permissions
+              and all(isinstance(item, dict) and item.get('type') in {'user', 'group', 'domain', 'anyone'}
+                      and item.get('role') in {'owner', 'organizer', 'fileOrganizer', 'writer', 'commenter', 'reader'}
+                      for item in permissions),
+              'DRIVE_ACCESS_UNKNOWN', 'The existing project access metadata could not be confirmed')
+
+
+def _project_review_client(cfg):
+    _need(cfg.get('drive_oauth_file'), 'OAUTH_REQUIRED', 'The project needs its existing shared OAuth reference')
+    return ProjectReviewDrive(cfg['drive_oauth_file'], persist_access_token=False, deadline=time.monotonic() + 600)
+
+
 def client(cfg):
     _need(cfg.get('drive_oauth_file'), 'OAUTH_REQUIRED', 'The project needs its existing shared OAuth reference')
     return ExactIdDrive(cfg['drive_oauth_file'], persist_access_token=False, deadline=time.monotonic() + 600)
@@ -147,12 +175,36 @@ def _parent(cfg, drive, project_folder_id, parent_id):
     fail('TARGET_PROJECT_DENIED', 'Target is outside the bounded exact project ancestry')
 
 
+def _configured_parent(cfg, drive, project_folder_id, parent_id):
+    """Resolve an exact configured project root without changing its ACL."""
+    registered = {value for value in (cfg.get('review_drive_folder_id'),
+                  cfg.get('drive_desktop', {}).get('project_folder_id')) if value is not None}
+    _need(project_folder_id in registered, 'TARGET_PROJECT_DENIED',
+          'Review destination is not an explicitly configured project folder')
+    root = drive.private(publisher._drive_id(project_folder_id))
+    _need(root.get('id') == project_folder_id and root.get('mimeType') == FOLDER,
+          'TARGET_PROJECT_DENIED', 'The configured project review root has changed')
+    seen = set()
+    current = parent_id
+    for _ in range(8):
+        if current == project_folder_id:
+            return
+        _need(current not in seen, 'TARGET_PROJECT_DENIED', 'Target folder ancestry is cyclic')
+        seen.add(current)
+        metadata = drive.private(publisher._drive_id(current))
+        parents = metadata.get('parents', [])
+        _need(metadata.get('id') == current and metadata.get('mimeType') == FOLDER and len(parents) == 1,
+              'TARGET_PROJECT_DENIED', 'Review parent is outside the configured single-parent project ancestry')
+        current = parents[0]
+    fail('TARGET_PROJECT_DENIED', 'Review parent is outside the configured project folder')
+
+
 def _trace(drive, start):
     """Copy this operation's evidence without truncating the total audit."""
     return [dict(event) for event in getattr(drive, 'trace', [])[start:]]
 
 
-def _receipt(drive, expected, file_id, *, source_identity=None, trace_start=0):
+def _receipt(drive, expected, file_id, *, source_identity=None, trace_start=0, owner_only=True):
     publisher._drive_id(file_id)
     meta = drive.private(file_id)
     _need(meta.get('id') == file_id and meta.get('name') == expected['name']
@@ -164,8 +216,9 @@ def _receipt(drive, expected, file_id, *, source_identity=None, trace_start=0):
     source_identity = _source_identity(expected, source_identity)
     return {'schema': SCHEMA, **expected, 'file_id': file_id,
             'metadata_verified': True, 'server_sha256_verified': True,
-            'expected_identity_verified': True, 'owner_only_verified': True,
-            'verified_at': time.time(), 'url': meta.get('webViewLink'),
+            'expected_identity_verified': True, 'owner_only_verified': owner_only, 'access_verified': True,
+            'verified_at': time.time(),
+            'url': verified_file_url(meta, file_id, expected_mime=expected['mime_type'], expected_parent=expected['parent_id']),
             'source_identity': source_identity,
             **{key: source_identity[key] for key in ('figure_number', 'target_key')
                if source_identity is not None and key in source_identity},
@@ -263,6 +316,7 @@ def download_exact(cfg, *, project_id, project_folder_id, parent_id, file_id, na
 
 @contextlib.contextmanager
 def _locked_journal(path):
+    require_posix_filesystem()
     path = no_links(Path(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = no_links(path.with_name(path.name + '.lock'))
@@ -279,7 +333,7 @@ def _locked_journal(path):
 
 def publish_exact(cfg, *, project_id, project_folder_id, parent_id, source_path, name,
                   sha256, bytes, role, language, journal_path, source_identity=None,
-                  authorized=False, drive=None):
+                  authorized=False, drive=None, scope='indexed'):
     """Create at most one exact-ID display object, never a formal paper version.
 
     Journal contains no transport capability. A crash with an unknown incomplete
@@ -287,6 +341,7 @@ def publish_exact(cfg, *, project_id, project_folder_id, parent_id, source_path,
     preallocated ID. In-process interruptions use existing same-session recovery.
     """
     _need(authorized is True, 'AUTHORIZATION_REQUIRED', 'Exact display upload requires explicit local authorization')
+    _need(scope in {'indexed', 'configured_project'}, 'INVALID_ARGUMENT', 'Unknown project review destination policy')
     project(cfg, project_id)
     expected = _identity(project_id, parent_id, name, sha256, bytes, role, language)
     expected['project_folder_id'] = publisher._drive_id(project_folder_id)
@@ -305,7 +360,9 @@ def publish_exact(cfg, *, project_id, project_folder_id, parent_id, source_path,
     raw = safe_read(root, path.relative_to(root).as_posix(), MAX_BYTES)
     _need(len(raw) == bytes and sha(raw) == sha256, 'REVISION_CONFLICT', 'Display source differs from the approved identity')
     plan = {'expected': expected, 'source_path': str(path), 'source_identity': source_identity,
-            'project_folder_id': project_folder_id}
+        'project_folder_id': project_folder_id}
+    if scope != 'indexed':
+        plan['destination_policy'] = scope
     plan_sha = sha(encoded(plan))
     with _locked_journal(journal_path) as journal_path:
         if journal_path.exists():
@@ -318,8 +375,8 @@ def publish_exact(cfg, *, project_id, project_folder_id, parent_id, source_path,
         def persist():
             atomic_json(journal_path, journal)
         trace_start = len(getattr(drive, 'trace', [])) if drive is not None else 0
-        drive = drive or client(cfg)
-        _parent(cfg, drive, project_folder_id, parent_id)
+        drive = drive or (_project_review_client(cfg) if scope == 'configured_project' else client(cfg))
+        (_configured_parent if scope == 'configured_project' else _parent)(cfg, drive, project_folder_id, parent_id)
         if not journal.get('file_id'):
             ids = drive.request('GET', 'drive/v3/files/generateIds?count=1&space=drive&type=files').get('ids')
             _need(isinstance(ids, list) and len(ids) == 1, 'DRIVE_PROTOCOL', 'One exact generated file ID is required')
@@ -327,7 +384,8 @@ def publish_exact(cfg, *, project_id, project_folder_id, parent_id, source_path,
             persist()
         file_id = publisher._drive_id(journal['file_id'])
         try:
-            receipt = _receipt(drive, expected, file_id, source_identity=source_identity, trace_start=trace_start)
+            receipt = _receipt(drive, expected, file_id, source_identity=source_identity, trace_start=trace_start,
+                               owner_only=scope == 'indexed')
         except StudioError as error:
             if error.code != 'DRIVE_HTTP_ERROR' or error.details.get('http_status') != 404:
                 raise
@@ -344,10 +402,27 @@ def publish_exact(cfg, *, project_id, project_folder_id, parent_id, source_path,
                 _need(result.get('id') == file_id, 'TARGET_IDENTITY_CHANGED', 'Upload returned another file identity')
             finally:
                 drive.active_file_id = None
-            receipt = _receipt(drive, expected, file_id, source_identity=source_identity, trace_start=trace_start)
+            receipt = _receipt(drive, expected, file_id, source_identity=source_identity, trace_start=trace_start,
+                               owner_only=scope == 'indexed')
         journal.update(status='completed', receipt=receipt)
         persist()
         return receipt
+
+
+def publish_review_asset(cfg, *, project_id, project_folder_id, parent_id, source_path, name,
+                         sha256, bytes, role, language, journal_path, source_identity=None,
+                         authorized=False, drive=None):
+    """Publish an authorized PDF/PNG using its registered review destination."""
+    _need(isinstance(name,str) and mimetypes.guess_type(name)[0] in {'application/pdf', 'image/png'},
+          'INVALID_ARGUMENT', 'Review assets must be PDF or PNG files')
+    publisher._drive_id(project_folder_id)
+    roots = {item for item in (cfg.get('review_drive_folder_id'),
+             cfg.get('drive_desktop', {}).get('project_folder_id')) if item is not None}
+    return publish_exact(
+        cfg, project_id=project_id, project_folder_id=project_folder_id, parent_id=parent_id,
+        source_path=source_path, name=name, sha256=sha256, bytes=bytes, role=role, language=language,
+        journal_path=journal_path, source_identity=source_identity, authorized=authorized, drive=drive,
+        scope='configured_project' if project_folder_id in roots else 'indexed')
 
 
 def review_build_pdf(cfg, build_id):
@@ -382,6 +457,13 @@ def _review_language(cfg, request):
     targets = cfg.get('execution_policy', {}).get('tex_targets', {})
     mapping = cfg.get('version_management', {}).get('targets', {})
     names = {name for name, target in targets.items() if target.get('tex_path') == tex_path}
+    candidate = request.get('_candidate_binding')
+    if candidate:
+        from paper_studio.latex.candidate import recipe_sha256
+        base = candidate.get('base_target')
+        _need(base in targets and recipe_sha256(targets[base]) == candidate.get('base_recipe_sha256'),
+              'BUILD_PROOF_SOURCE_CHANGED', 'The registered candidate recipe has changed')
+        names.add(base)
     if managed in mapping:
         names.add(mapping[managed])
     candidates.update(lang for lang, name in mapping.items() if name in names)
@@ -467,6 +549,7 @@ def review_build_source(cfg, build_id, language, *, current=False, historical_so
               and plan.get('expected_revision') == request.get('expected_revision')
               and plan.get('input_sha256') == record.get('snapshot', {}).get('sha256')
               and plan.get('_version_binding') == request.get('_version_binding')
+              and plan.get('candidate') == request.get('_candidate_binding')
               and plan.get('_review_binding') == request.get('_review_binding')
               and plan.get('_text_review') == request.get('_text_review'),
               'BUILD_PROOF_SOURCE_CHANGED', 'Review PDF no longer matches the selected source and dependencies')

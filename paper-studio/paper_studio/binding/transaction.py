@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import json
 import os
 from pathlib import Path
@@ -18,9 +21,8 @@ import tomllib
 import yaml
 from management import paper_deploy as dep
 from paper_studio.binding.toml import dump_toml
-from paper_studio.security.policy import encoded, fail, load_config, no_links, sha
+from paper_studio.security.policy import encoded, fail, load_config, no_links, sha, require_posix_filesystem
 from paper_studio.binding.configuration import capture, compose, load_manifest, preflight, dump_manifest
-from paper_studio.binding.compatibility import check as check_compatibility
 
 PROFILE = 'paper-studio.rebind-instance.v1'
 PLAN = 'paper-studio.rebind-plan.v1'
@@ -34,6 +36,7 @@ def require(condition, code, message):
 
 
 def read(path, missing=False):
+    require_posix_filesystem()
     return dep.read_file(no_links(Path(path)), missing_ok=missing)
 
 
@@ -112,12 +115,15 @@ def _dropin(cfg, historical_roots, runner_state=None):
 def compute(p, project_id, operation_id):
     require(LABEL.fullmatch(operation_id), 'INVALID_ARGUMENT', 'Bounded operation ID required')
     raw_cfg = read(p['config_path'])
+    from paper_studio.binding.compatibility import check as check_compatibility
     old = json.loads(raw_cfg)
     require(old['instance_id'] == p['instance_id'] and old['client_id'] == p['client_id'], 'IDENTITY_CONFLICT', 'Profile does not select the current instance')
     manifest_path = catalog_path(p, project_id)
     manifest = load_manifest(manifest_path)
     require(manifest['project']['project_id'] == project_id, 'IDENTITY_CONFLICT', 'Catalog filename and project disagree')
     new = compose(old, manifest)
+    from paper_studio.binding.lifecycle import rebind_generation
+    new = rebind_generation(old, new, operation_id)
     local = preflight(new, manifest)
     compatibility = check_compatibility(new, fixture_only=p['fixture_only'])
     if compatibility['status'] != 'skipped_fixture':
@@ -248,7 +254,7 @@ def compute(p, project_id, operation_id):
     old_contract = Path(old['project_root']) / 'PROJECT.yaml'
     guards[str(old_contract)] = sha(read(old_contract))
     guards[str(Path(new['project_root']) / 'PROJECT.yaml')] = manifest['contract_sha256']
-    for filename in ('configuration.py', 'host.py', 'transaction.py', 'compatibility.py', 'toml.py'):
+    for filename in ('configuration.py', 'host.py', 'transaction.py', 'compatibility.py', 'toml.py', 'lifecycle.py'):
         path = Path(__file__).with_name(filename)
         guards[str(path)] = sha(read(path))
     management_root = Path(dep.__file__).parent
@@ -283,6 +289,7 @@ def compute(p, project_id, operation_id):
 
 @contextlib.contextmanager
 def state_locks(roots):
+    require_posix_filesystem()
     handles = []
     try:
         for root in sorted(set(roots)):

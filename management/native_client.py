@@ -48,10 +48,7 @@ class NativeClient:
         self.sequence = 0
 
     def _token(self):
-        if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
-            raise NativeError("Native credentials require a POSIX Gateway host. On Windows, run it in WSL 2.",
-                              code="PLATFORM_UNSUPPORTED")
-        flags = os.O_RDONLY | os.O_NOFOLLOW
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.token_file, flags)
         with os.fdopen(fd) as stream:
             info = os.fstat(stream.fileno())

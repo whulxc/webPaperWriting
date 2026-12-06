@@ -9,8 +9,9 @@ import re
 import subprocess
 
 from .create import create_deck, mm, color
-from .document import apply_program, read_package, validate_program
-from .inventory import inspect_deck, page_slide_inventory
+from .document import MAX_PACKAGE, apply_program, read_package, validate_program
+from .inventory import inspect_deck, inspect_validated_package, page_slide_inventory
+from .calibration import local_operations, run_comparison, split_options
 from .diagnostics import diagnose_layout
 from .interop import _check_validated
 
@@ -23,6 +24,23 @@ def _json(path, value):
 
 def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _native_failure_summary(render, returncode):
+    """Summarize the owned job's structured Office error for the public build status."""
+    summary = f'Windows PowerPoint save/export failed (exit {returncode})'
+    error = render.get('error') or {}
+    reason = ' '.join(str(error.get('message') or '').split())[:360]
+    cleanup = []
+    for item in (render.get('cleanup_errors') or [])[:3]:
+        if item.get('operation') in {'close_owned_deck', 'count_presentations', 'mark_owned_deck_saved'}:
+            detail = ' '.join(str(item.get('error', '')).split())[:160]
+            cleanup.append(f"{item['operation']}: {detail}")
+    if reason:
+        summary += f'. {reason}'
+    if cleanup:
+        summary += '. ' + ' / '.join(cleanup)
+    return summary + '. Job evidence: output/PPTX_NATIVE_RECEIPT.json and output/WINDOWS_PROCESS.json.'
 
 
 def _ordinary_path(path):
@@ -40,7 +58,7 @@ def _private_work_path(path, root):
     return path
 
 
-def _source(snapshot, relative):
+def _snapshot_file(snapshot, relative):
     if not isinstance(relative, str) or not relative or '\\' in relative or ':' in relative:
         raise ValueError('pptx_path must be a relative POSIX path')
     pure = PurePosixPath(relative)
@@ -50,7 +68,6 @@ def _source(snapshot, relative):
     path = _ordinary_path(snapshot / relative)
     if not path.is_relative_to(snapshot):
         raise ValueError('PPTX source escapes snapshot')
-    read_package(path)
     return path
 
 
@@ -62,9 +79,9 @@ def inspect_pptx(path: Path, offset: int = 0, limit: int = 25, *, config: dict |
     """
     if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError('Use offset>=0 and limit=1..100')
-    inventory = inspect_deck(path)
     raw, parts = read_package(path)
-    if hashlib.sha256(raw).hexdigest() != inventory['input_sha256']:
+    inventory = inspect_validated_package(path, raw, parts)
+    if _sha(path) != inventory['input_sha256']:
         raise ValueError('Source changed across inspection reads; retry with the latest source')
     width, height = [int(inventory['slide_size_emu'][key])/36000 for key in ('cx', 'cy')]
     rows = []
@@ -121,9 +138,9 @@ def semantic_program(commands, source):
     inventory = inspect_deck(source)
     operations = []
     for command in commands:
-        if not isinstance(command, dict) or not set(command) <= {'op', 'slide', 'shape', 'shape_id', 'text', 'x', 'y', 'width', 'height', 'fill', 'line_color', 'line_width'}:
+        if not isinstance(command, dict) or not set(command) <= {'op', 'slide', 'shape', 'shape_id', 'ancestor_ids', 'text', 'x', 'y', 'width', 'height', 'fill', 'line_color', 'line_width'}:
             raise ValueError('Unknown semantic command field')
-        target = {key: command[key] for key in ('slide', 'shape', 'shape_id') if key in command}
+        target = {key: command[key] for key in ('slide', 'shape', 'shape_id', 'ancestor_ids') if key in command}
         validate_program({'operations': [{'op': 'text', 'target': target, 'text': ''}]})
         matches = [obj for slide in inventory['slides'] if slide['slide'] == target['slide']
                    for obj in slide['objects'] if obj['name'] == target.get('shape') or obj['id'] == target.get('shape_id')]
@@ -132,11 +149,11 @@ def semantic_program(commands, source):
         shape = matches[0]
         op = command.get('op')
         if op == 'text':
-            if set(command) - {'op', 'slide', 'shape', 'shape_id', 'text'}:
+            if set(command) - {'op', 'slide', 'shape', 'shape_id', 'ancestor_ids', 'text'}:
                 raise ValueError('Text command accepts text only')
             operations.append({'op': 'text', 'target': target, 'text': command.get('text')})
         elif op == 'position':
-            allowed = {'op', 'slide', 'shape', 'shape_id', 'x', 'y', 'width', 'height'}
+            allowed = {'op', 'slide', 'shape', 'shape_id', 'ancestor_ids', 'x', 'y', 'width', 'height'}
             if set(command)-allowed or not set(command) & {'x', 'y', 'width', 'height'}:
                 raise ValueError('Position requires x/y/width/height')
             base = 'p:xfrm' if shape['type'] == 'graphicFrame' else 'p:grpSpPr/a:xfrm' if shape['type'] == 'grpSp' else 'p:spPr/a:xfrm'
@@ -147,7 +164,7 @@ def semantic_program(commands, source):
         elif op == 'style':
             if shape['type'] not in ('sp', 'cxnSp'):
                 raise ValueError('Style command supports shapes/textboxes/connectors; use program for other objects')
-            if set(command)-{'op', 'slide', 'shape', 'shape_id', 'fill', 'line_color', 'line_width'} or not set(command)&{'fill', 'line_color', 'line_width'}:
+            if set(command)-{'op', 'slide', 'shape', 'shape_id', 'ancestor_ids', 'fill', 'line_color', 'line_width'} or not set(command)&{'fill', 'line_color', 'line_width'}:
                 raise ValueError('Style requires fill/line_color/line_width')
             # Operate on a copy of the actual native subtree, preserving geometry,
             # effects, connection attachments and all unknown object properties.
@@ -229,20 +246,27 @@ def run_pptx(snapshot: Path, output: Path, request: dict, config: dict) -> dict:
         raise ValueError('Snapshot and output must be separate directories')
     if output.exists():
         raise FileExistsError('A PPTX build requires a fresh output directory')
+    edit_program, render = split_options(request, config.get('windows_render', False),
+                                         lambda relative: _snapshot_file(snapshot, relative))
     if action == 'create':
         if set(request)-{'action', 'deck'} or 'deck' not in request:
             raise ValueError('Create accepts deck only')
         source = None
     else:
-        if 'deck' in request or (action == 'export' and set(request)-{'action', 'pptx_path'}):
+        if 'deck' in request or (action == 'export' and (set(request)-{'action', 'pptx_path', 'program'}
+                                                       or edit_program or ('program' in request and render is None))):
             raise ValueError('Invalid fields for edit/export')
-        source = _source(snapshot, request.get('pptx_path'))
+        source = _snapshot_file(snapshot, request.get('pptx_path'))
+        if source.suffix.lower() != '.pptx' or not source.is_file() or source.stat().st_size > MAX_PACKAGE:
+            raise ValueError('PPTX source must be a regular .pptx file inside the snapshot')
     if action == 'export' and not config.get('windows_render', False):
         raise ValueError('Export requires verified Windows desktop rendering enabled in trusted config')
-    if action == 'edit' and 'program' not in request and 'commands' not in request:
+    if action == 'edit' and not edit_program and 'commands' not in request:
         raise ValueError('Edit requires program and/or commands')
-    if 'program' in request:
-        validate_program(request['program'])
+    if edit_program:
+        validate_program(edit_program)
+        if render is not None:
+            local_operations(edit_program)
     output.mkdir(parents=True, exist_ok=False)
     candidate = output/'deck.pptx'
     receipt = {'schema': 'paper-studio.pptx.build.v1', 'action': action, 'status': 'running',
@@ -256,7 +280,7 @@ def run_pptx(snapshot: Path, output: Path, request: dict, config: dict) -> dict:
                 stream.write(source.read_bytes())
         else:
             current = source
-            programs = [request['program']] if 'program' in request else []
+            programs = [edit_program] if edit_program else []
             commands = request.get('commands', [])
             if not isinstance(commands, list) or len(commands) > 100:
                 raise ValueError('commands must contain at most 100 objects')
@@ -264,8 +288,10 @@ def run_pptx(snapshot: Path, output: Path, request: dict, config: dict) -> dict:
             # This preserves earlier edits when commands touch the same spPr.
             for index in range(len(programs)+len(commands)):
                 program = programs[index] if index < len(programs) else semantic_program([commands[index-len(programs)]], current)
+                if render is not None and index >= len(programs):
+                    local_operations(program)
                 dest = output/f'edit_{index:03d}.pptx'
-                receipt['edits'].append(apply_program(current, dest, program))
+                receipt['edits'].append(apply_program(current, dest, program, native_only=render is not None))
                 if current != source:
                     current.unlink()  # Owned transient stage; hashes remain in the operation receipt.
                 current = dest
@@ -274,30 +300,35 @@ def run_pptx(snapshot: Path, output: Path, request: dict, config: dict) -> dict:
             else:
                 current.rename(candidate)
             receipt['intermediate_packages'] = 'transient; per-stage input/output hashes and native operations retained in edits'
-        read_package(candidate)
         inspection = inspect_pptx(candidate, config=config)
         _json(output/('PRE_RENDER_INSPECT.json' if config.get('windows_render', False) else 'INSPECT.json'), inspection)
         if config.get('windows_render', False):
             helper = Path(__file__).with_name('windows.py')
             command = [config.get('toolchain_wrapper', 'codex-toolchain'), 'run', 'python', '--host', 'windows', '--',
-                       _windows_path(helper), '--input', _windows_path(candidate), '--root', _windows_path(output)]
+                       '-B', _windows_path(helper), '--input', _windows_path(candidate), '--root', _windows_path(output)]
+            if render is not None:
+                if render['slides'] is not None:
+                    command.extend(['--slides', ','.join(map(str, render['slides']))])
+                command.extend(['--width-px', str(render['width_px'])])
             completed = subprocess.run(command, capture_output=True, text=True,
-                                       timeout=config.get('pptx_render_timeout', 180), check=False)
+                                       timeout=config.get('pptx_render_timeout', 300), check=False)
             _json(output/'WINDOWS_PROCESS.json', {'returncode': completed.returncode,
                                                  'stdout': completed.stdout[-16000:], 'stderr': completed.stderr[-16000:]})
             render_receipt = output/'PPTX_NATIVE_RECEIPT.json'
             if render_receipt.is_file():
                 receipt['render'] = json.loads(render_receipt.read_text(encoding='utf-8'))
             if completed.returncode != 0 or receipt['render'].get('status') != 'completed':
-                raise RuntimeError('Windows native save/export failed; see private job receipts')
-            read_package(candidate)
+                raise RuntimeError(_native_failure_summary(receipt['render'], completed.returncode))
             inspection = inspect_pptx(candidate, config=config)
+            if render is not None and 'comparison' in render:
+                receipt['comparison'] = run_comparison(render['comparison'], output, config)
             _json(output/'INSPECT.json', inspection)
         if source and _sha(source) != receipt['source_sha256']:
             raise RuntimeError('Snapshot PPTX changed during build')
         receipt['source_unchanged'] = True
-        paths = [candidate, *sorted(output.glob('deck.pdf')), *sorted(output.glob('slide_*.png'))]
-        receipt['artifacts'] = [{'path': str(path), 'relative_path': path.name, 'bytes': path.stat().st_size,
+        paths = [candidate, *sorted(output.glob('deck.pdf')), *sorted(output.glob('slide_*.pdf')),
+                 *sorted(output.glob('slide_*.png')), *sorted((output/'comparison').glob('*'))]
+        receipt['artifacts'] = [{'path': str(path), 'relative_path': path.relative_to(output).as_posix(), 'bytes': path.stat().st_size,
                                  'sha256': _sha(path), 'kind': path.suffix[1:]} for path in paths]
         receipt['status'] = 'completed'
         receipt['inspection'] = inspection

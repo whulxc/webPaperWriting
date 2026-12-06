@@ -1,13 +1,69 @@
-# Changelog
+# 变更记录
+
+## 2.0.0
+
+从 [V0.8.1](https://github.com/whulxc/webPaperWriting/releases/tag/V0.8.1) 升级到 [V2.0.0](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0)。配套写作技能为 0.9.33。
+
+- 技能包统一捕获源快照、逐成员回读校验；以不可变归档和原子回执提交，保护失败恢复、并发与旧固定名兼容副本。
+- 换绑路由使用同一配置快照并在持锁后复核，Drive 拒绝将回收站对象报告为可审阅。
+- 原已签请求缺少状态文件时返回准确的待核回执，不创建重复投递。
+- Drive API/已授权连接器作为通用交付路线；Drive Desktop 辅助根限制准确说明，不承诺任意盘符自动探测。
+
+- 独立技能包附带适用的 Apache-2.0 许可证与来源说明。新增自有写作与图件指南按该许可提供，第三方 MIT 许可和署名随包保留。
+
+### 本版整合的工作流更新
+
+- 技能 `0.9.27` 接入工程服务器直接读取。Chat 通过项目绑定的 `@server` 入口查看专属路径、训练日志和 Slurm 状态；本机 `server-bind` 沿用或登记工程范围，新旧会话从当前项目发现实际能力。[使用说明](docs/SERVER_READ.md)
+
+- 技能 `0.9.26` 接入长链科研。Drive 保存完整协议与版本，Chat 承担阶段科学审查，Codex 执行验证并接续会话，服务器承担获准计算。新增离线 CURRENT/完整协议哈希校验，发布前读回再切指针。
+
+- 技能 `0.9.25` 增加服务器材料分析交接。Chat 按项目登记建立共同工单，活跃 Codex 核验、执行并回传许可的图件与来源，Chat 读回真实状态和可见图像。
+
+- 技能 `0.9.24` 把可点击开场设为新普通 Chat 的默认入口。用户点击后，Codex 按真实首条消息定位，交接本次工程问题并读回同一轮答复。
+- 技能 `0.9.23` 加入已有普通 ChatGPT 会话的完整委托和回传步骤，可从当前 Codex 发起本项目分析并取得回复、实际出处和原会话链接。
+- 同名目标按真实编号、当前有效状态、分区和工程身份定位。分别核对已提交、已送达、已回复，历史延迟时先回读，避免重复发送。
+- 补充新普通 Chat 的当前创建边界、App 中性开场及网页辅助入口，以及原生 `/approve` 对真实被拒动作的一次性复核说明。创建成功与工程可读按实际结果验收。[App 会话委托](docs/APP_CHAT_ROUTING.md)
+
+## 0.9.0rc6 项目与现有 Chat 的可选联络
+
+- 在具备原生会话工具的 Codex App 中，可为当前论文记录既有普通 ChatGPT 对话的精确身份。新增 `paper-project chat-target` 查看、登记、替换与清除本篇目标。
+- 本地目标登记和实际消息发送分别执行；目标登记不授予持续发送权限。替换与清除需核对旧目标身份，沿用本篇连接和宿主执行范围。
+- 配套技能为 `0.9.22`，按实际宿主发现工具，明确读取、发送和项目连接的边界。[App 会话联络](docs/APP_CHAT_ROUTING.md)
+
+## 0.9.0rc5 日常科研问题使用已有知识
+
+- 已绑定工程的普通方法、假设、实验审查和写作问题可先读取当前知识卡。新增只读 `paper-literature recall --question`，按当前版本返回卡片、出处和知识缺口。
+- 项目连接的上下文可提供 `project_literature` 入口，网页 Chat 沿本篇绑定读取当前共同版本。旧入口继续通过本篇 HANDOFF 接续。
+- 配套技能为 `0.9.21`，将普通读库和明确的建库、刷新、发布意图区分。更新版本在下一轮读取当前指针后使用。
+- 提供泛用的首轮文献整理提示，以及直接询问实验设计的使用示例。[项目知识入门](docs/LITERATURE_QUICKSTART.md)
+
+## 0.9.0rc4 在已有科研项目中配对文献
+
+- 共用 Zotero 大集合时，可按本篇 BibTeX 的 DOI 或题名与年份选取文章，知识目录记录原稿引用键及尚待补查的条目。
+- 使用当前 Codex 已连接的 Drive 账号即可读取目标目录、发布本项目知识库并核对实际云端字节。源码保留了项目独立 OAuth 的自动同步入口。
+- Windows Zotero 的已验证 PDF 附件支持盘符映射。已有工程的参考文献区受保护时，派生知识库放在该项目可写的审阅目录。
+
+## 0.9.0rc3 项目文献同步
+
+- 在工程 Codex 中调用“web论文写作的文献管理归纳”即可刷新已配对的 Zotero 集合和 Drive 文件夹。新增题录、来源和已核知识卡按版本保留。
+- 本机与 Chat 共用有校验记录的 Drive 知识库。项目命令支持刷新、跟踪新增和用 PaperQA2 找到选定原文的具体页码。[使用说明](docs/PROJECT_LITERATURE.md)
+
+## 0.9.0rc2 科研工程分析
+
+- 可将科研工程单独登记，或为原有论文连接显式增设分析范围。目录按页浏览，方法代码按段读取，修改核对基线。
+- 大文件可在本机异步计算列统计和完整 SHA-256。可选择本机登记、锁定程序哈希的构建配方，在隔离环境复现数据处理并交付结果。[工程分析与使用示例](docs/RESEARCH_PROJECT.md)
+
+## 0.9.0rc1 发布候选
+
+- 恢复首发公开版的演示、安装与 AI 接入文档、工具清单和合成 CI，并归入统一维护源。
+- 增加 `paper-project` 项目设置、状态、配对、解绑与重绑入口，输出实际进度和 Chat 接管提示。
+- 按当前项目、构建 ID 和内容哈希选择待预览 PDF，保留归档预览兼容路径。
+- 加入作者决定、增量补料、参考图到可编辑图源及稿件的工作流程。
+- 增加 `paper-submission-check` 投稿清单检查，区分作者可阅草稿与投稿打包检查。
+- 公开打包时去除旧私人参考，扫描源码包、wheel 和技能包中的私人身份与凭证。
+
+发布候选的代码、合成测试、实际构建、Chat 接收和各平台结果由本次验收记录分别说明。
 
 ## V0.8.1
 
-Formal public source release for project-scoped research writing.
-
-- Publish the Python toolkit and web论文写作 skill with the MCP tool catalog and AI onboarding guide.
-- Include an offline bilingual synthetic revision and continuation example with a read-only stdio adapter.
-- Provide Linux, WSL 2, Windows, and macOS installation paths and a capability-based compatibility matrix.
-- Preserve Linux isolation for controlled TeX and figure execution, project source identities, and explicit review decisions.
-- Supply public templates, distributable packages, third-party notices, and SHA-256 checksums.
-
-Release preparation covers static, packaging, and synthetic contract checks. Real-machine platform installation and live AI-client acceptance remain listed in the compatibility matrix.
+发布 Python 工具、web论文写作技能、MCP 工具清单和 AI 接入指南。包含无账号的双语合成修订示例、只读 stdio 演示、跨平台安装说明、Linux 隔离构建边界和校验清单。

@@ -35,9 +35,9 @@ def ui_resources(cfg):
 
 def read_ui(cfg, uri=UI_URI):
     if not is_ui_uri(uri):
-        fail('RESOURCE_DENIED', 'Unknown bilingual download UI resource')
+        fail('RESOURCE_NOT_FOUND', 'Unknown bilingual download UI resource')
     if not ui_resources(cfg):
-        fail('RESOURCE_DENIED', 'The bilingual download UI is not enabled')
+        fail('RESOURCE_NOT_FOUND', 'The bilingual download UI is not enabled')
     return {'contents': [{'uri': uri, 'mimeType': UI_MIME, 'text': _UI_BYTES.decode('utf-8'),
                           '_meta': {'ui': {'csp': {'connectDomains': [], 'resourceDomains': []}}}}]}
 

@@ -10,8 +10,8 @@ from copy import deepcopy
 import json
 
 from paper_studio.contracts import BY_NAME
-from paper_studio.capabilities import (HOST_TOOLS, INDEX_TOOLS, admitted_tool_names,
-    extension_admission_config, require_admitted, require_edit_kind, visible_index_tools)
+from paper_studio.capabilities import (HOST_TOOLS, admitted_tool_names,
+    extension_admission_config, require_admitted, require_edit_kind, visible_tools)
 from paper_studio.gateway.main import Gateway
 from paper_studio.gateway.protocol import ProtocolError, dispatch
 from paper_studio.gateway import delivery_policy
@@ -44,7 +44,7 @@ class ExtensionBridge:
         if hasattr(self.base, 'policy'):
             self.base.policy()
         elif cfg.get('legacy_provider_only'):
-            # The legacy project bridge has a fixed writer boundary rather than a
+            # The IF legacy bridge has a fixed writer boundary rather than a
             # policy() callback. Require the shared facade to match it exactly.
             if (str(getattr(self.base, 'ROOT', '')) != cfg['project_root']
                     or getattr(self.base, 'WRITER', None) != cfg['native_project']
@@ -67,7 +67,7 @@ class ExtensionBridge:
     def names(cfg):
         # A new contract appears only after its actual implementation/schema is
         # installed. Never advertise a planned tool by name alone.
-        return (PAPER_TOOLS.intersection(BY_NAME) - INDEX_TOOLS) | visible_index_tools(cfg)
+        return PAPER_TOOLS.intersection(visible_tools(cfg))
 
     def instructions(self, cfg):
         return ('PaperWriting project ' + cfg['project_id'] + ', Native project '
@@ -81,8 +81,9 @@ class ExtensionBridge:
                 'Drive synchronization use the admitted paper_* tools. Builds '
                 'are asynchronous. Upload completion, complete bytes received, '
                 'page images reviewed and author acceptance are separate facts. '
-                'No shell/process/script route or arbitrary provider management '
+                'No arbitrary shell, process, script or provider management route '
                 'is available through this connection. ' +
+                ('Use the admitted research_* tools for the separately registered research root; only local pinned recipes execute. ' if cfg.get('research_project') else '') +
                 ('File delivery uses Drive links only. Keep file bytes and rendering on the Runner; '
                  'read text and metadata through the admitted tools. '
                  if delivery_policy.restricted(cfg) else ''))
@@ -188,6 +189,12 @@ class ExtensionBridge:
         if action in {'list', 'describe'} and (
                 args.get('runner') != cfg['client_id'] or args.get('plugin') != PROVIDER_ID):
             fail('PROJECT_DENIED', 'The provider belongs to the exact configured Runner')
+        from paper_studio.binding.lifecycle import validate as lifecycle_state
+        if action == 'call' and lifecycle_state(cfg) is not None:
+            # Keep the same routing lock as ordinary paper_* requests. A
+            # direct Native call could otherwise race an unbind after its
+            # generation check but before the provider queues its work.
+            return _tool_result(self.gateway.call(binding, args['arguments']))
         raw = self.gateway.client(cfg, 'builder').call('plugin_tool', args)
         value = self.gateway.unwrap(raw)
         if (action == 'call' and isinstance(value, dict)
@@ -282,21 +289,68 @@ class ExtensionBridge:
         return deepcopy(result)
 
     def filter_response(self, value):
-        return delivery_policy.filter_response(self.config(), value)
+        # Final wire filtering also covers local protocol errors that never reached
+        # the Native bridge. It only needs the current configured delivery mode.
+        return delivery_policy.filter_response(self.gateway.cfg(), value)
 
     def binding_tool(self, binding):
         return self.bindings.get(binding) or getattr(self.base, 'BINDINGS', {}).get(binding)
 
+    def guard_lifecycle(self, cfg, message):
+        """Managed paper connections never fall through to generic Native writes."""
+        from paper_studio.binding.lifecycle import guard_request, validate
+        state = validate(cfg)
+        if state is None:
+            return
+        method = message.get('method')
+        params = message.get('params', {})
+        if method == 'resources/read':
+            guard_request(cfg, 'paper_project_context', {})
+            from paper_studio.gateway.download import is_ui_uri
+            from paper_studio.gateway.preview import UI_URI
+            uri = params.get('uri')
+            if not (is_ui_uri(uri) or uri == UI_URI or uri in self.gateway.resources):
+                fail('RESOURCE_DENIED', 'Use only a resource issued by this project connection')
+            return
+        if method != 'tools/call':
+            return
+        name, args = params.get('name'), params.get('arguments', {})
+        if name == 'call_runtime_tool':
+            if (not isinstance(args, dict) or set(args) != {'tool', 'arguments'}
+                    or not isinstance(args.get('arguments'), dict)
+                    or args.get('tool') == 'call_runtime_tool'):
+                fail('TOOL_DENIED', 'Use one structured Paper Studio runtime wrapper')
+            name, args = args['tool'], args['arguments']
+        if not isinstance(args, dict):
+            fail('TOOL_DENIED', 'Structured paper tool arguments required')
+        if isinstance(name, str) and name.startswith('paper_'):
+            guard_request(cfg, name, args)
+            return
+        if (name == 'tool_manifest' and isinstance(args.get('tool_name'), str)
+                and args['tool_name'].startswith('paper_')):
+            guard_request(cfg, 'paper_project_context', {})
+            return
+        if name == 'plugin_tool' and self.is_paper_plugin(args):
+            guard_request(cfg, 'paper_project_context', {})
+            if args.get('action') == 'call':
+                selected = self.bindings.get(args.get('binding'))
+                if selected is None:
+                    fail('PROJECT_DENIED', 'Provider binding is stale or belongs to another project')
+                guard_request(cfg, selected, args.get('arguments', {}))
+            return
+        fail('TOOL_DENIED', 'Managed paper connections use the admitted paper tools for all project access')
+
+
     def handle(self, message):
         cfg = self.config()
         message = delivery_policy.normalize_request(cfg, message)
+        self.guard_lifecycle(cfg, message)
         delivery_policy.guard_request(cfg, message, binding_tool=self.binding_tool)
-        return delivery_policy.filter_response(cfg, self._handle(message))
+        return delivery_policy.filter_response(cfg, self._handle(message, cfg))
 
-    def _handle(self, message):
+    def _handle(self, message, cfg):
         # All requests arrive here only after the common dispatcher validates
         # their protocol era, required metadata, request ID and argument shape.
-        cfg = self.config()
         method = message['method']
         params = message.get('params', {})
         if method == 'server/discover':
