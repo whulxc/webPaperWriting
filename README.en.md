@@ -1,42 +1,71 @@
 # webPaperWriting
 
-**Your experiments are done. Now let ChatGPT write from the evidence.**
+[简体中文](README.md) | [English](README.en.md)
 
-“The proposed method showed an improvement.” Compared with what? By how much? Codex can gather the results table, figure sources, and references in your paper’s workspace. ChatGPT reads those same files as you revise. You can check a number against its source or open the diff to see exactly which sentence changed.
+![webPaperWriting](docs/media/cover-en.png)
 
-[Ask Codex to set it up](#ask-codex-to-set-it-up) · [Try the account-free demo](examples/quickstart/README.md) · [中文](README.md)
+**Your experiments are done. Why does your paper sound like a rebuttal?**
 
-## One sentence you can check
+Codex for research engineering. ChatGPT for scientific writing.
 
-![Three synthetic examples. Baseline mean accuracy is 74% and candidate mean accuracy is 78%, a four-percentage-point difference.](docs/media/writing-loop.svg)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/whulxc/webPaperWriting)](https://github.com/whulxc/webPaperWriting/releases)
 
-The bundled example gives you three paired measurements. The result fits in one sentence. **Across the three synthetic samples, mean accuracy was 74% for the baseline and 78% for the candidate, a difference of four percentage points.** Run the local demo to see the rows in `materials/measurements.csv` and both language revisions in `review/changes.diff`.
+## Scientific findings deserve clear writing
 
-## Ask Codex to set it up
+webPaperWriting is an open-source scientific writing project that connects Codex, ChatGPT, and the researcher's existing workspace.
 
-Open Codex **in the research project where you ran the experiments** and paste this prompt.
+Codex organizes research materials, experimental results, methods, figure sources, and references. ChatGPT uses the same evidence for scientific discussion, manuscript writing, translation, and revision.
 
-```text
-Set up webPaperWriting V2.0.0 in this research project.
-Official repository: https://github.com/whulxc/webPaperWriting
-Read its README.md, docs/AI_ONBOARDING.md, and docs/INSTALL.md.
-Verify the release files against SHA256SUMS. Install in an isolated
-Python environment and run the account-free demo first.
-Reuse this project's manuscript and connection. Gather its results
-tables, figure sources, and references in the paper workspace.
-Tell me when I need to sign in or select a connection. Return the
-paper directory, what you verified, and a handoff prompt for ChatGPT
-that asks it to read a file from this project.
-```
+## Same findings. Two writing styles.
 
-Complete the first pairing on a computer. Select the project's connection in ChatGPT, paste the handoff from Codex, and check that ChatGPT can identify the manuscript and read a file you recognize. [AI onboarding](docs/AI_ONBOARDING.md) · [Installation](docs/INSTALL.md)
+**Defensive writing**
 
-## Ask ChatGPT for one edit
+> Although the proposed method improves macro-F1 and target-class recall, these results do not necessarily imply superiority across all scenarios. They primarily demonstrate the feasibility of the proposed approach.
 
-> Which manuscript revision and table are you reading? Find the least precise sentence in Results. Use that table to name the comparison and its size. Show me the original, your edit, and the source before applying it.
+**Evidence-first writing**
 
-If an experiment is missing, ask the project's Codex to add the result. Once TeX builds and Google Drive are configured, keep the project service online to request a review PDF from your phone.
+> Compared with the baseline, the proposed method improves both macro-F1 and target-class recall.
 
-Prefer to try it locally first? Install the verified release in a Python 3.11+ environment, then follow the [two-command demo](examples/quickstart/README.md). It runs without a ChatGPT or Drive account. Look for `rev-002` and `match` for both manuscript languages.
+The example illustrates how unnecessary defensive phrasing can be removed while preserving scientific meaning.
 
-[User guide](USER_GUIDE.md) · [Supported platforms](docs/COMPATIBILITY.md) · [V2.0.0 downloads](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0) · [License and attribution](NOTICE)
+## Research workflow
+
+![Research workflow](docs/media/research-workflow.png)
+
+- Evidence-first scientific writing and anti-defensive editing.
+- Project-grounded scientific discussion.
+- Bilingual manuscripts and reviewable revisions.
+- Scientific figures with supported editable sources.
+- Project-specific literature knowledge libraries.
+- Versioned manuscripts and configured online PDF review.
+
+<a name="ask-codex-to-set-it-up"></a>
+
+## Get started
+
+Open the target research project in Codex and provide the following prompt:
+
+> Install and configure webPaperWriting for the current research project using its official repository:
+>
+> https://github.com/whulxc/webPaperWriting
+>
+> Detect the operating system, Python environment, CPU architecture, available WSL environment, and existing project connections. Select a documented installation route.
+>
+> Verify the official release assets, install the software and writing skill in an isolated environment, and validate the local demo.
+>
+> Preserve existing research data, code, and environments. Complete the necessary project setup and return a ready-to-use ChatGPT handoff prompt.
+
+Installation routes cover Windows, Linux, and macOS. Controlled builds use x86_64 Linux, including WSL2. The [compatibility guide](docs/COMPATIBILITY.md) records the validation scope for each platform.
+
+For the account-free demo, install the [verified V2.0.0 release](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0) in a Python 3.11+ environment and run the [two quickstart commands](examples/quickstart/README.md). For a real project, select its [WebCodex](https://github.com/yyjeqhc/webcodex) connection in ChatGPT on a computer and use the handoff prompt to read back one known file.
+
+## Documentation
+
+[Installation](docs/INSTALL.md) · [AI Onboarding](docs/AI_ONBOARDING.md) · [Quickstart](examples/quickstart/README.md) · [Workflow](docs/WORKFLOW.md) · [User guide](USER_GUIDE.md) · [Compatibility](docs/COMPATIBILITY.md)
+
+## License
+
+[Apache-2.0](LICENSE). Third-party components retain their [respective licenses and notices](NOTICE).
+
+Contributions and feedback from the research community are welcome.
