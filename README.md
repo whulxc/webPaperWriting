@@ -1,75 +1,64 @@
 # webPaperWriting
 
-[中文](README.md) · [English](README.en.md) · [下载 v2.0.0](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0) · [安装指南](docs/INSTALL.md)
+**Codex 写论文不说人话？让 Chat 帮你。**
 
-**Codex 写论文不说人话？让 ChatGPT 看着实验数据，把结果讲清楚。**
+实验跑完了，图也画好了，结果段却只剩一句「所提方法取得了一定程度的提升」。和谁比？到底高了多少？
 
-实验跑完了，结果段却只剩一句「所提方法取得了一定程度的提升」。读者最想问的两件事还空着。和谁比？到底高了多少？
+让 Codex 把结果表、图源和文献整理到这篇论文的工作区，再让 ChatGPT 读着同一份材料改稿。你可以指着一句话问「这个数字出自哪张表？」也可以打开改前改后的版本，自己决定用哪一句。
 
-webPaperWriting 让 Codex 把结果表、图源和参考文献整理到本篇的 `PaperWriting`。配对的 ChatGPT 能读同一份材料，按你的意思改正文。你随时可以追问「这句话依据哪张表」，也能在项目里看到这次具体改了哪一句。
+[让 Codex 帮我安装](#让-codex-帮你安装) · [先试无账号示例](examples/quickstart/README.md) · [English](README.en.md)
 
-![改句示意。三个合成样本的平均准确率从 74% 升到 78%，提高了 4 个百分点。](docs/media/writing-loop.svg)
+## 看它怎么改一句话
 
-### 让 Chat 改一句试试
+![写法示意。三个合成样本的平均准确率从 74% 升到 78%，相差 4 个百分点。](docs/media/writing-loop.svg)
 
-> 对照结果表，重写结果段第二句。写清和谁比、差多少，保留样本数和单位。把改前改后放在一起。
+把上图的结果写进论文，可以只用一句话。**在三个合成样本上，基线的平均准确率为 74%，候选方法为 78%，相差 4 个百分点。** 运行仓库示例后，打开 `materials/measurements.csv` 能核对三行数据，打开 `review/changes.diff` 能看到中英文稿各改了哪一句。
 
-拿仓库里的三个合成样本举例。初稿写「准确率提高了 4%」，表里的两个均值是 74% 和 78%。改成「在三个合成样本上，平均准确率从 74% 升到 78%，提高了 **4 个百分点**」，读者就能核对这句话。运行 `paper-demo` 后可打开 `materials/measurements.csv` 和 `review/changes.diff` 自己看。[运行无账号示例](examples/quickstart/README.md)
+## 让 Codex 帮你安装
 
-### 接上你自己的稿件
-
-1. **在电脑的项目 Codex 里说**「启用 web论文写作，整理本篇的实验材料，给我 Chat 接管提示。」按提示把 ChatGPT 和自己的论文工程配对。
-2. **在配对的 Chat 里点名一段**，告诉它读哪张表、改哪句话。缺一组实验时，也可以请项目 Codex 补齐材料。
-3. **在手机上继续审**。保持项目服务在线，配好 TeX 构建和 Google Drive 后，在 Chat 里要「这一轮的审阅 PDF」，就能打开对应版本。
-
-[安装指南](docs/INSTALL.md) · [让 Codex 帮你配置](docs/AI_ONBOARDING.md) · [适用平台](docs/COMPATIBILITY.md) · [v2.0.0 下载](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0)
-
-项目还提供[按工程审查代码与实验材料](docs/RESEARCH_PROJECT.md)、[整理项目文献](docs/LITERATURE_QUICKSTART.md)和[请本项目 Chat 或 Codex 协助](docs/APP_CHAT_ROUTING.md)的入口。
-
-## 交给 Codex 的一句话
-
-在要写论文的科研项目里打开 Codex，发送这一段。它会先检查已有配置，只引导你完成这个项目缺少的设置。
-
-> 请从 https://github.com/whulxc/webPaperWriting 的 V2.0.0 发行版安装 web论文写作，并核对附件校验清单。在当前科研工程运行 paper-project setup，整理实验材料、图源、参考文献和作者决定到这篇稿件的 PaperWriting。复用已有连接，引导我完成缺少的隧道和可选 Google Drive 配置，最后给我一段可以直接贴到 Chat 的接管提示。
-
-用户第一次需要选择项目、登录自己的服务，并在 Chat 中添加自己的项目连接。Codex 依据实际工具显示下一步。普通“继续写论文”“改图2”“构建 PDF”沿用已经核对的项目。
-
-## 先试无账号示例
-
-在解压源码的根目录创建 Python 3.11+ 环境并安装。可将下方的点替换为下载 wheel 的实际路径。
+在**你平时做实验的那个工程**里打开 Codex，复制整段发送。路径和项目名都由它从当前工程确认。
 
 ```text
-python -m pip install .
-paper-demo create --output-root /absolute/new/paper-demo
-paper-demo inspect --project-root /absolute/new/paper-demo
-paper-project --help
+在当前科研工程接入 webPaperWriting V2.0.0。
+官方仓库 https://github.com/whulxc/webPaperWriting
+先读首页和 docs/AI_ONBOARDING.md、docs/INSTALL.md。
+核对发行版 SHA256SUMS，在独立 Python 环境安装，跑通无账号示例。
+复用本工程已有的稿件和连接，把实验表、图源与文献整理到论文工作区。
+需要我登录或选连接时，告诉我该点哪里。最后给我论文目录、验证结果，
+以及可直接贴给 Chat 的接管提示，让它读一份本项目文件确认连通。
 ```
 
-将示例输出路径改为自己的全新绝对路径。Windows 可使用自己选择的数据盘目录。打开生成目录内的 `DEMO_REPORT.md` 和 `review/changes.diff`，查看同一组数据对应的两次双语修订。反馈和作者接受均标为模拟。该示例验证材料接续，完整 PDF 构建另需配置 TeX 和构建机。[示例详情](examples/quickstart/README.md)
+首次配对时，在电脑上按提示选中本工程的连接。看到 Codex 给出的论文目录后，把它填好的接管提示贴到普通 ChatGPT。等 Chat 能说出稿件版本，并读回一份你认识的项目文件，就可以开始一起改稿了。[AI 接入步骤](docs/AI_ONBOARDING.md) · [手动安装与平台说明](docs/INSTALL.md)
 
-## 从材料到投稿
+## 安装后，给 Chat 的第一句话
 
-| 用户想做的事 | 工作流接续 |
+> 先告诉我，你读到的是哪一版稿件、哪张结果表。找出结果段里最含糊的一句，对照那张表写清和谁比、差多少。把原句、改句和数据出处放在一起给我看，我看过再决定是否写进稿里。
+
+有一组对比实验缺数据时，可以让项目 Codex 补进同一目录，然后回到这个 Chat 继续。想在手机上看这一版，先在电脑上配好 TeX 构建和 Google Drive，保持项目服务在线，再让 Chat「给我这一轮的审阅 PDF」。
+
+## 想先试试？跑一次本地示例
+
+准备 Python 3.11 或更新版本，在独立环境按[安装指南](docs/INSTALL.md)装好已核验的发行包。下面两行适用于 Linux、WSL2 和 macOS 终端。从一个可写目录运行，里面的 `paper-demo-first` 应是新目录。
+
+```sh
+paper-demo create --output-root "$PWD/paper-demo-first"
+paper-demo inspect --project-root "$PWD/paper-demo-first"
+```
+
+查看输出中的 `rev-002` 和中英文源文件校验结果 `match`，再打开生成的 `DEMO_REPORT.md`。这个本地示例可以离线运行，无需 ChatGPT 或 Drive 账号。[Windows 路径与完整示例](examples/quickstart/README.md)
+
+## 这篇论文接下来要做什么？
+
+| 眼下遇到的问题 | 从哪里开始 |
 | --- | --- |
-| 开始一篇论文 | Codex 读取现有项目说明，归集方法、冻结结果、统计口径、可绘图数据、书目和作者决定，生成项目交接 |
-| 在 Chat 开始写作 | 选择已配对的项目连接，粘贴短提示，Chat 核对本篇稿件、版本和下一项任务 |
-| 不知道画什么图 | Chat 从论文问题提出重点图，展示实际看过的参考论文图号和来源，再用真实数据制作样图 |
-| 需要补实验材料 | Chat 给可贴回项目 Codex 的补料提示，Codex 返回新增材料与交接编号，Chat 读取后继续 |
-| 构建并看稿 | 本机工具编译所选稿，Drive 返回对应的私有链接，或由支持文件交付的 Chat 宿主展示该次构建的 PDF |
-| 准备投稿 | 按作者确认的清单生成主稿、所需补充、Cover Letter 和最小独立编译包，核对引用、图源和文件身份 |
+| Chat 该从哪份旧稿接着写？ | [接手已有论文](USER_GUIDE.md)，先找到当前稿和作者已经定下的修改。 |
+| 一句话缺文献支持 | [项目文献库](docs/LITERATURE_QUICKSTART.md)，从知识卡定位论文，再回原文核对。 |
+| 结果有了，图还不知道怎么画 | [科研图件](docs/SCIENTIFIC_FIGURE_ARTIFACTS.md)，从要回答的问题和参考图出发，保留数据和可编辑图源。 |
+| 缺一组实验或需要独立复核 | [分析当前工程](docs/RESEARCH_PROJECT.md)，把具体问题[交给配对的 Chat 或 Codex](docs/APP_CHAT_ROUTING.md)。 |
+| 要投期刊、做返修或准备 Cover Letter | [写作与投稿流程](docs/WORKFLOW.md)，按期刊模板和本次投稿要求核对材料。 |
 
-`PaperWriting` 是本稿的工作区。Google Drive 承接获准传递的文件，Zotero 管理文献题录和合法附件。各项服务按实际配置启用。论文版本、软件版本和技能版本各自记录。
+**平台和连接。** 真实工程通过 [WebCodex](https://github.com/yyjeqhc/webcodex) 连接。Windows、macOS 和 Linux 可运行本地 Python 示例。受控 TeX 构建在 Linux 或 WSL2 上运行，其他客户端可以连接 Linux 构建机。Zotero、Drive 和构建机都按项目需要配置。[平台支持和实测范围](docs/COMPATIBILITY.md)
 
-## 连接、平台与交付
+源码、Python 安装包、独立写作技能和 `SHA256SUMS` 随 [V2.0.0 发行版](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0) 提供。[变更记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [安全反馈](SECURITY.md)
 
-项目 MCP 连接使用用户安装的 [WebCodex](https://github.com/yyjeqhc/webcodex)。每篇稿件登记自己的项目身份、读写范围和构建入口。可配对、解绑和重绑，解绑保留论文与历史。需要查看配置和进度时运行 `paper-project status`，具体参数以 `--help` 为准。
-
-Linux 或 WSL2 提供当前受控构建后端。Windows 可使用 WSL2，macOS 和其他客户端可连接 Linux 构建机。Python、技能与元数据操作有各平台的安装路径。跨平台原生 Office、真实 Chat 预览和账号连接的验收各自记录。[平台状态](docs/COMPATIBILITY.md)
-
-Chat 交付链接来自本次工具回执。构建、桌面同步、云端文件核验和用户打开分别有状态。没有 Drive 的直接预览需在当前 Chat 宿主实测，失败时保留成品并说明具体恢复动作。
-
-## 发行内容
-
-源码、Python 安装包（wheel）、独立技能包和校验清单在[GitHub Releases](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0)提供。源码含合成示例、配置模板和 MCP 工具清单。[变更记录](CHANGELOG.md) · [维护说明](CONTRIBUTING.md) · [安全说明](SECURITY.md)
-
-项目原创代码和自有写作、图件指南按 [Apache-2.0](LICENSE) 开源。随包第三方内容保留各自的许可证与署名。[来源与许可](NOTICE)
+项目原创代码和自有写作、图件指南按 [Apache-2.0](LICENSE) 开源。第三方材料的条款与署名见 [NOTICE](NOTICE)。

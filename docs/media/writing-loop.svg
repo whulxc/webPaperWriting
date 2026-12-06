@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="860" viewBox="0 0 1000 860" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
-  <title id="title" xml:lang="en">From the runnable experiment record to readable results</title>
+  <title id="title" xml:lang="en">From the results table to a sentence you can check</title>
   <desc id="desc" xml:lang="en">An original editorial illustration, not a chat screenshot. Codex hands off three synthetic experiment records from the runnable example's measurements.csv: 72 to 77, 74 to 78, and 76 to 79 percent. Their means are 74 and 78 percent. ChatGPT revises the vague Chinese claim that performance improved into a precise sentence: mean accuracy rose from 74 to 78 percent, a gain of four percentage points. The three samples are synthetic and do not represent actual experimental results.</desc>
   <rect x="1" y="1" width="998" height="858" rx="28" fill="#102b33" stroke="#37534f" stroke-width="2"/>
   <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
     <g fill="#fff9e8" font-size="40" font-weight="700">
-      <text x="44" y="74">Codex：工程记录</text>
-      <text x="542" y="74">ChatGPT：写清结果</text>
+      <text x="44" y="74">Codex 整理的表</text>
+      <text x="542" y="74">ChatGPT 改的句子</text>
     </g>
 
     <rect x="32" y="110" width="438" height="540" rx="12" fill="#fff9e8"/>
@@ -42,7 +42,7 @@
     <text x="562" y="558" font-size="42" font-weight="700" fill="#193b3b">提升 4 个百分点</text>
     <path d="M562 603H936" stroke="#c5d0c4" stroke-width="2"/>
 
-    <text x="500" y="727" text-anchor="middle" font-size="38" fill="#c9eb8f">3 个合成样本 · 非真实实验结果</text>
-    <text x="500" y="801" text-anchor="middle" font-size="42" font-weight="700" fill="#fff9e8">把记录交出来，把结果写清楚。</text>
+    <text x="500" y="727" text-anchor="middle" font-size="38" fill="#c9eb8f">仓库示例 · 3 个合成样本</text>
+    <text x="500" y="801" text-anchor="middle" font-size="42" font-weight="700" fill="#fff9e8">这句话里的数字，都能回到表里核对。</text>
   </g>
 </svg>

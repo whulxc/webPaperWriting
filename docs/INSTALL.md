@@ -2,7 +2,9 @@
 
 从 [GitHub V2.0.0](https://github.com/whulxc/webPaperWriting/releases/tag/V2.0.0) 下载 [Python wheel](https://github.com/whulxc/webPaperWriting/releases/download/V2.0.0/webpaperwriting-2.0.0-py3-none-any.whl) 或[完整源码](https://github.com/whulxc/webPaperWriting/releases/download/V2.0.0/webPaperWriting-2.0.0-source.tar.gz)。独立安装 Chat 技能时下载 [paper-editor 0.9.33](https://github.com/whulxc/webPaperWriting/releases/download/V2.0.0/paper-editor-0.9.33.zip)。[兼容范围](COMPATIBILITY.md) · [Codex 接入](AI_ONBOARDING.md)
 
-同一版的三个附件与 [SHA256SUMS](https://github.com/whulxc/webPaperWriting/releases/download/V2.0.0/SHA256SUMS) 一起提供。下载后比对相应文件的 SHA-256。选择 wheel 时，也可以用配套源码查阅 MCP 模板、可运行的合成示例及指南。
+同一版的三个附件与 [SHA256SUMS](https://github.com/whulxc/webPaperWriting/releases/download/V2.0.0/SHA256SUMS) 一起提供。先按文件名找出清单中的对应项，再计算已下载附件的 SHA-256 并逐字比对，通过后安装。Linux、WSL2 可用 `sha256sum <附件路径>`，macOS 可用 `shasum -a 256 <附件路径>`，PowerShell 可用 `Get-FileHash -Algorithm SHA256 -LiteralPath <附件路径>`。选择 wheel 时，也可从配套源码查阅 MCP 模板、合成示例及指南。
+
+让 Codex 帮你接入项目时，可直接使用[首次安装任务](AI_ONBOARDING.md#给-codex-的首次安装任务)。下面的命令从已解压源码目录执行，先确认所选 Python 为 3.11+，并为工作流选择独立环境目录。已有 `.venv` 时先核对它的用途。
 
 ## Linux、WSL2 与 macOS 的 Python 安装
 
